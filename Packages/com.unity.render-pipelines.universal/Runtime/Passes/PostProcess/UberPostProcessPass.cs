@@ -24,6 +24,7 @@ namespace UnityEngine.Rendering.Universal
         bool m_RequireSRGBConversionBlit;
         bool m_RenderOverlayUI;
         float? m_BloomIntensityOverride;
+        VignetteMode m_ActiveVignetteMode;
 
         public UberPostProcessPass(Shader shader, Texture2D[] filmGrainTextures)
         {
@@ -41,6 +42,7 @@ namespace UnityEngine.Rendering.Universal
             m_IsFinalPass = false;  // Assume other passes.
             m_RenderOverlayUI = false;  // HDR disabled. HDR only.
             m_BloomIntensityOverride = null;    // Bloom volume intensity.
+            m_ActiveVignetteMode = VignetteMode.ScreenSpace;
         }
 
         public override void Dispose()
@@ -55,6 +57,7 @@ namespace UnityEngine.Rendering.Universal
             bool requireSRGBConversionBlit,
             bool isFinalPass,
             bool renderOverlayUI,
+            VignetteMode activeVignetteMode,
             float? bloomIntensityOverride = null)
         {
             m_DitherTexture = ditherTexture;
@@ -64,6 +67,7 @@ namespace UnityEngine.Rendering.Universal
             m_IsFinalPass = isFinalPass;
             m_RenderOverlayUI = renderOverlayUI;
             m_BloomIntensityOverride = bloomIntensityOverride;
+            m_ActiveVignetteMode = activeVignetteMode;
         }
 
         private class UberPostPassData
@@ -224,7 +228,7 @@ namespace UnityEngine.Rendering.Universal
                 passData.bloom.Setup(bloom, in srcDesc, bloomTexture, m_BloomIntensityOverride);
                 passData.lensDistortion.Setup(lensDistortion, cameraData.isSceneViewCamera);
                 passData.chromaticAberration.Setup(chromaticAberration);
-                passData.vignette.Setup(vignette, srcDesc.width, srcDesc.height, cameraData.xr);
+                passData.vignette.Setup(vignette, srcDesc.width, srcDesc.height, cameraData.xr, VignetteMode.ScreenSpace, m_ActiveVignetteMode);
 
                 // Final pass effects
                 if (m_IsFinalPass)
@@ -562,95 +566,6 @@ namespace UnityEngine.Rendering.Universal
         }
 #endregion
 
-#region Vignette
-
-        internal struct VignetteParams
-        {
-            public Vector4 vignetteParams1;
-            public Vector4 vignetteParams2;
-#if ENABLE_VR && ENABLE_XR_MODULE
-            public Vector4 vignetteXRCenter; 
-            public bool hasXRCenter;
-#endif
-
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public void Setup(Vignette vignette, int width, int height, Experimental.Rendering.XRPass xrPass)
-            {
-                CalcVignetteParams(vignette, width, height, xrPass, out vignetteParams1, out vignetteParams2);
-#if ENABLE_VR && ENABLE_XR_MODULE
-                hasXRCenter = false;
-                if (xrPass != null && xrPass.enabled && xrPass.singlePassEnabled)
-                {
-                    hasXRCenter = true;
-                    Vector2 center = vignetteParams2;
-                    var xrLayout = XRSystem.currentLayout;
-
-                    if (xrPass.isQuadViewInnerPass)
-                    {
-                        // Second pass (inner views): Reuse the cached peripheral vignette center
-                        // This ensures vignette is calculated in the outer UV space after remapping
-                        vignetteXRCenter = xrLayout.quadView.cachedPeripheralVignetteCenter;
-                    }
-                    else
-                    {
-                        // First pass (peripheral/outer views): Calculate and cache the vignette center
-                        vignetteXRCenter = xrPass.ApplyXRViewCenterOffset(center);
-                        if (xrLayout != null)
-                            xrLayout.quadView.cachedPeripheralVignetteCenter = vignetteXRCenter;
-                    }
-                }
-#endif
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public void Apply(Material material)
-            {
-                material.SetVector(ShaderConstants._Vignette_Params1, vignetteParams1);
-                material.SetVector(ShaderConstants._Vignette_Params2, vignetteParams2);
-
-#if ENABLE_VR && ENABLE_XR_MODULE
-                if (hasXRCenter)
-                {
-                    material.SetVector(ShaderConstants._Vignette_ParamsXR, vignetteXRCenter);
-                }
-#endif
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            static public void CalcVignetteParams(Vignette vignette, int width, int height, Experimental.Rendering.XRPass xrPass, out Vector4 vignetteParams1, out Vector4 vignetteParams2)
-            {
-                var color = vignette.color.value;
-                var center = vignette.center.value;
-                var aspectRatio = width / (float)height;
-
-#if ENABLE_VR && ENABLE_XR_MODULE
-                if (xrPass != null && xrPass.enabled && !xrPass.singlePassEnabled)
-                {
-                    // In multi-pass mode we need to modify the eye center with the values from .xy of the corrected
-                    // center since the version of the shader that is not single-pass will use the value in _Vignette_Params2
-                    center = xrPass.ApplyXRViewCenterOffset(center);
-                }
-                if (xrPass != null && xrPass.isQuadViewInnerPass)
-                {
-                    // In quad view we need to also apply the aspect ratio correction to the vignette as the UV remapping will cause it to be stretched/squashed if not corrected
-                    aspectRatio *= xrPass.uvScales.y / xrPass.uvScales.x;
-                }
-#endif
-
-                vignetteParams1 = new Vector4(
-                    color.r, color.g, color.b,
-                    vignette.rounded.value ? aspectRatio : 1f
-                );
-                vignetteParams2 = new Vector4(
-                    center.x, center.y,
-                    vignette.intensity.value * 3f,
-                    vignette.smoothness.value * 5f
-                );
-            }
-        }
-#endregion
-
 #region Film Grain
         internal struct FilmGrainParams
         {
@@ -738,9 +653,6 @@ namespace UnityEngine.Rendering.Universal
             public static readonly int _Distortion_Params1 = Shader.PropertyToID("_Distortion_Params1");
             public static readonly int _Distortion_Params2 = Shader.PropertyToID("_Distortion_Params2");
             public static readonly int _Chroma_Params = Shader.PropertyToID("_Chroma_Params");
-            public static readonly int _Vignette_Params1 = Shader.PropertyToID("_Vignette_Params1");
-            public static readonly int _Vignette_Params2 = Shader.PropertyToID("_Vignette_Params2");
-            public static readonly int _Vignette_ParamsXR = Shader.PropertyToID("_Vignette_ParamsXR");
 
             public static readonly int _AgxParams = Shader.PropertyToID("_AgxParams");
 

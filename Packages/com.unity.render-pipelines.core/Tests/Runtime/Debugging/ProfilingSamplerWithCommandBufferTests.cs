@@ -108,8 +108,8 @@ namespace UnityEngine.Rendering.Tests
             if (UnityGraphicsKernelTestUtils.IsForcedUGK() && (Application.platform == RuntimePlatform.Switch || Application.platform == RuntimePlatform.PS5))
                 IgnoreWithLog("GPU recorder samples are not delivered under UGK on Switch and PS5.");
 
-            // UUM-153917: same in the Windows editor under UGK on D3D12.
-            if (UnityGraphicsKernelTestUtils.IsForcedUGK() && Application.platform == RuntimePlatform.WindowsEditor && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12)
+            // UUM-153917: same in the Windows editor under UGK on D3D12 and Vulkan.
+            if (IsWindowsEditorUgkD3D12OrVulkan())
                 IgnoreWithLog("https://jira.unity3d.com/browse/UUM-153917");
 
             var sampler = new ProfilingSampler(nameof(CommandBufferBeginSampleWithObject_GpuSamples_ReturnsNonZeroCount));
@@ -141,8 +141,8 @@ namespace UnityEngine.Rendering.Tests
             if (UnityGraphicsKernelTestUtils.IsForcedUGK() && (Application.platform == RuntimePlatform.Switch || Application.platform == RuntimePlatform.PS5))
                 IgnoreWithLog("GPU recorder samples are not delivered under UGK on Switch and PS5.");
 
-            // UUM-153917: same in the Windows editor under UGK on D3D12.
-            if (UnityGraphicsKernelTestUtils.IsForcedUGK() && Application.platform == RuntimePlatform.WindowsEditor && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12)
+            // UUM-153917: same in the Windows editor under UGK on D3D12 and Vulkan.
+            if (IsWindowsEditorUgkD3D12OrVulkan())
                 IgnoreWithLog("https://jira.unity3d.com/browse/UUM-153917");
 
             var sampler = new ProfilingSampler(nameof(CommandBufferBeginSample_GpuSamples_ReturnsNonZeroCount));
@@ -155,6 +155,14 @@ namespace UnityEngine.Rendering.Tests
             // The sampler should be recorded on the GPU after the command buffer is executed on render thread.
             // Need at least 4 frames of wait.
             yield return WaitForRecorderSample(commandBuffer, recorder, k_SampledFrames);
+        }
+
+        static bool IsWindowsEditorUgkD3D12OrVulkan()
+        {
+            var deviceType = SystemInfo.graphicsDeviceType;
+            return UnityGraphicsKernelTestUtils.IsForcedUGK() &&
+                Application.platform == RuntimePlatform.WindowsEditor &&
+                (deviceType == GraphicsDeviceType.Direct3D12 || deviceType == GraphicsDeviceType.Vulkan);
         }
 
         // Assert.Ignore records its reason in the NUnit result XML but not in the player log, which is what

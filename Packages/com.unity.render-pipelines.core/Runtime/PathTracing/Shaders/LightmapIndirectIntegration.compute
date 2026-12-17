@@ -5,6 +5,10 @@
 #pragma multi_compile _ EMISSIVE_SAMPLING_LIGHT EMISSIVE_SAMPLING_BRDF EMISSIVE_SAMPLING_MIS
 #pragma multi_compile _ TERRAIN_RAY_MARCHING_ENABLED
 #pragma multi_compile _ TRANSMISSION_ENABLED
+#pragma multi_compile _ OUTPUT_INDIRECT
+#pragma multi_compile _ OUTPUT_AO
+#pragma multi_compile _ OUTPUT_VALIDITY
+#pragma multi_compile _ OUTPUT_DIRECTIONALITY
 #pragma kernel AccumulateCompute Accumulate=AccumulateCompute UNIFIED_RT_BACKEND_COMPUTE
 #pragma kernel AccumulateHardware Accumulate=AccumulateHardware UNIFIED_RT_BACKEND_HARDWARE
 #pragma require inlineraytracing : UNIFIED_RT_BACKEND_HARDWARE
@@ -16,11 +20,13 @@
 #include "PathTracing.hlsl"
 #include "LightmapIntegrationHelpers.hlsl"
 
-int g_AccumulateDirectional;
 int g_SampleOffset;
 float g_PushOff;
+float g_AOMaxDistance;
 RWStructuredBuffer<float4> g_ExpandedOutput;
 RWStructuredBuffer<float4> g_ExpandedOutputDirectional;
+RWStructuredBuffer<float4> g_ExpandedOutputAO;
+RWStructuredBuffer<float4> g_ExpandedOutputValidity;
 RWStructuredBuffer<uint> g_NextSampleIndex;
 
 // additional instance flags to deal with lightmap lods
@@ -38,6 +44,9 @@ struct LightmapPathState
     bool useLodZero;
     int bounceIndex;
     int transparencyBounce;
+    float aoDistance;
+    float occlusion;
+    float validity;
 };
 
 bool StartLightmapPath(uint expandedSampleIdx, inout LightmapPathState state)
@@ -70,7 +79,28 @@ bool StartLightmapPath(uint expandedSampleIdx, inout LightmapPathState state)
 
     state.bounceIndex = 0;
     state.transparencyBounce = 0;
+    state.aoDistance = 0.0f;
+    state.occlusion = -1.0f;
+    state.validity = 1.0f;
     return true;
+}
+
+void ResolveFirstPathSegmentOutputs(inout LightmapPathState state, uint traceResult)
+{
+    const bool hitSurface = state.pathIter.hitResult.IsValid();
+    if (state.occlusion < 0.0f)
+    {
+        const float remainingAODistance = g_AOMaxDistance - state.aoDistance;
+        if (!hitSurface || state.pathIter.hitResult.hitDistance > remainingAODistance)
+            state.occlusion = 0.0f;
+        else if (traceResult != TRACE_TRANSMISSION)
+            state.occlusion = 1.0f;
+        else
+            state.aoDistance += state.pathIter.hitResult.hitDistance;
+    }
+
+    if (hitSurface && traceResult == TRACE_MISS)
+        state.validity = 0.0f;
 }
 
 bool ContinueLightmapPath(inout LightmapPathState state, uint threadIndex, uint groupThreadIndex, UnifiedRT::RayTracingAccelStruct accelStruct)
@@ -82,6 +112,10 @@ bool ContinueLightmapPath(inout LightmapPathState state, uint threadIndex, uint 
     uint pathRayMask = RayMask(isFirstPathSegment) | (state.useLodZero ? LOD_ZERO_FOR_LIGHTMAP_INSTANCE : CURRENT_LOD_FOR_LIGHTMAP_INSTANCE);
     uint traceResult = TraceBounceRay(state.pathIter, pathRayMask, threadIndex, groupThreadIndex, accelStruct, state.rngState);
 
+    if (isFirstPathSegment)
+        ResolveFirstPathSegmentOutputs(state, traceResult);
+
+#ifdef OUTPUT_INDIRECT
     if (traceResult == TRACE_HIT)
     {
         uint hitInstanceMask = UnifiedRT::GetInstance(state.pathIter.hitResult.instanceID).instanceMask;
@@ -101,6 +135,7 @@ bool ContinueLightmapPath(inout LightmapPathState state, uint threadIndex, uint 
         if (state.bounceIndex < g_BounceCount)
             AddRadianceFromDirectIllumination(state.pathIter, shadowRayMask, threadIndex, groupThreadIndex, accelStruct, g_AccelStructInstanceList, state.rngState, false);
     }
+#endif
 
     if (traceResult == TRACE_MISS)
     {
@@ -118,6 +153,7 @@ bool ContinueLightmapPath(inout LightmapPathState state, uint threadIndex, uint 
         return state.transparencyBounce < MAX_TRANSMISSION_BOUNCES;
     }
 
+#ifdef OUTPUT_INDIRECT
     if (!Scatter(state.pathIter, state.rngState))
         return false;
 
@@ -133,10 +169,23 @@ bool ContinueLightmapPath(inout LightmapPathState state, uint threadIndex, uint 
     state.rngState.NextBounce();
     state.bounceIndex++;
     return state.bounceIndex <= g_BounceCount;
+#else
+    return false;
+#endif
 }
 
 void StoreLightmapSample(LightmapPathState state)
 {
+#ifdef OUTPUT_AO
+    const float occlusion = max(state.occlusion, 0.0f);
+    g_ExpandedOutputAO[state.expandedSampleIdx] += float4(occlusion, occlusion, occlusion, 1.0f);
+#endif
+#ifdef OUTPUT_VALIDITY
+    const float invalidity = 1.0f - state.validity;
+    g_ExpandedOutputValidity[state.expandedSampleIdx] += float4(invalidity, invalidity, invalidity, 1.0f);
+#endif
+
+#ifdef OUTPUT_INDIRECT
     float3 sampleRadiance = state.pathIter.radianceSample;
 
     const float sampleLuminance = Luminance(sampleRadiance.xyz);
@@ -145,8 +194,10 @@ void StoreLightmapSample(LightmapPathState state)
     // store new accumulated radiance
     g_ExpandedOutput[state.expandedSampleIdx] += float4(sampleRadiance * reciprocalProbabilityDensityMulipliedByCosine, 1.0f);
     // the cosine term from the PDF cancels with the cosine term for the integrand.
-    if (g_AccumulateDirectional > 0)
-        g_ExpandedOutputDirectional[state.expandedSampleIdx] += float4(normalize(state.primaryRayDirection), 1.f) * sampleLuminance;
+#ifdef OUTPUT_DIRECTIONALITY
+    g_ExpandedOutputDirectional[state.expandedSampleIdx] += float4(normalize(state.primaryRayDirection), 1.f) * sampleLuminance;
+#endif
+#endif
 }
 
 [numthreads(UNIFIED_RT_GROUP_SIZE_X, 1, 1)]

@@ -1,5 +1,6 @@
 using System.Collections;
 using NUnit.Framework;
+using UnityEditor.Compilation;
 using UnityEditor.ShaderGraph.Drawing;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -8,11 +9,13 @@ namespace UnityEditor.ShaderGraph.UnitTests
 {
     class PreviewSceneResourcesTests
     {
+        [SerializeField]
         bool m_PreviousOptionsEnabled;
+        [SerializeField]
         EnterPlayModeOptions m_PreviousOptions;
 
-        [SetUp]
-        public void SetUp()
+        [UnitySetUp]
+        public IEnumerator SetUp()
         {
             m_PreviousOptionsEnabled = EditorSettings.enterPlayModeOptionsEnabled;
             m_PreviousOptions = EditorSettings.enterPlayModeOptions;
@@ -20,6 +23,10 @@ namespace UnityEditor.ShaderGraph.UnitTests
             // The local PreviewSceneResources and this coroutine must survive entering Play mode
             EditorSettings.enterPlayModeOptionsEnabled = true;
             EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload;
+
+            // Disabling domain reload changes the compile defines; recompile now so entering Play mode does not reload
+            CompilationPipeline.RequestScriptCompilation();
+            yield return new RecompileScripts(false);
         }
 
         [TearDown]

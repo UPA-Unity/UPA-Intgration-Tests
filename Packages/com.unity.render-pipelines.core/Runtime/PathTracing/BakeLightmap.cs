@@ -148,8 +148,6 @@ namespace UnityEngine.PathTracing.Lightmapping
         internal LightmapDirectIntegrator LightmapDirectIntegrator;
         internal LightmapDirectBRDFIntegrator LightmapDirectBRDFIntegrator;
         internal LightmapIndirectIntegrator LightmapIndirectIntegrator;
-        internal LightmapAOIntegrator LightmapAOIntegrator;
-        internal LightmapValidityIntegrator LightmapValidityIntegrator;
         internal LightmapOccupancyIntegrator LightmapOccupancyIntegrator;
         internal LightmapShadowMaskIntegrator LightmapShadowMaskIntegrator;
         internal GBufferDebug GBufferDebugShader;
@@ -180,10 +178,6 @@ namespace UnityEngine.PathTracing.Lightmapping
             LightmapDirectBRDFIntegrator = null;
             LightmapIndirectIntegrator?.Dispose();
             LightmapIndirectIntegrator = null;
-            LightmapAOIntegrator?.Dispose();
-            LightmapAOIntegrator = null;
-            LightmapValidityIntegrator?.Dispose();
-            LightmapValidityIntegrator = null;
             LightmapOccupancyIntegrator = null;
             LightmapShadowMaskIntegrator?.Dispose();
             LightmapShadowMaskIntegrator = null;
@@ -211,10 +205,6 @@ namespace UnityEngine.PathTracing.Lightmapping
             LightmapDirectBRDFIntegrator.Prepare(lightmapResourceLib.DirectBRDFAccumulationShader, lightmapResourceLib.NormalizationShader, lightmapResourceLib.ExpansionHelpers, SamplingResources, _emptyExposureTexture);
             LightmapIndirectIntegrator = new LightmapIndirectIntegrator();
             LightmapIndirectIntegrator.Prepare(lightmapResourceLib.IndirectAccumulationShader, lightmapResourceLib.NormalizationShader, lightmapResourceLib.ExpansionHelpers, SamplingResources, _emptyExposureTexture);
-            LightmapAOIntegrator = new LightmapAOIntegrator();
-            LightmapAOIntegrator.Prepare(lightmapResourceLib.AOAccumulationShader, lightmapResourceLib.NormalizationShader, lightmapResourceLib.ExpansionHelpers, SamplingResources, _emptyExposureTexture);
-            LightmapValidityIntegrator = new LightmapValidityIntegrator();
-            LightmapValidityIntegrator.Prepare(lightmapResourceLib.ValidityAccumulationShader, lightmapResourceLib.NormalizationShader, lightmapResourceLib.ExpansionHelpers, SamplingResources, _emptyExposureTexture);
             LightmapOccupancyIntegrator = new LightmapOccupancyIntegrator();
             LightmapOccupancyIntegrator.Prepare(lightmapResourceLib.OccupancyShader);
 			LightmapShadowMaskIntegrator = new LightmapShadowMaskIntegrator();
@@ -247,8 +237,6 @@ namespace UnityEngine.PathTracing.Lightmapping
         internal RayQueryKernel DirectStochasticLightShader;
         internal RayQueryKernel DirectBRDFAccumulationShader;
         internal RayQueryKernel DirectDirectionalAndEnvironmentShader;
-        internal RayQueryKernel AOAccumulationShader;
-        internal RayQueryKernel ValidityAccumulationShader;
         internal RayQueryKernel IndirectAccumulationShader;
         internal RayQueryKernel ShadowMaskAccumulationShader;
         internal RayQueryKernel NormalAccumulationShader;

@@ -14,8 +14,7 @@ namespace UnityEngine.InputSystem.Editor
     {
         const string packageName = "com.unity.inputsystem";
 
-        [InitializeOnLoadMethod]
-        static void  SubscribePackageManagerEvent()
+        internal static void SubscribePackageManagerEvent()
         {
             //There's a number of cases where it might not be called, for instance if the user changed the project manifest and deleted the Library folder before opening the project
             UnityEditor.PackageManager.Events.registeringPackages += CheckForInputSystemPackageRemoved;

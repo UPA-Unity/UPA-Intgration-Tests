@@ -1,3 +1,5 @@
+using System;
+using System.Runtime.InteropServices;
 
 namespace UnityEngine.Rendering
 {
@@ -122,26 +124,45 @@ namespace UnityEngine.Rendering
 
             if (enableProbeVolumes)
             {
-                ProbeVolumeShadingParameters parameters;
-                parameters.normalBias = probeVolumeOptions.normalBias.value;
-                parameters.viewBias = probeVolumeOptions.viewBias.value;
-                parameters.scaleBiasByMinDistanceBetweenProbes = probeVolumeOptions.scaleBiasWithMinProbeDistance.value;
-                parameters.samplingNoise = probeVolumeOptions.samplingNoise.value;
-                parameters.weight = probeVolumeOptions.intensityMultiplier.value;
-                parameters.leakReductionMode = probeVolumeOptions.leakReductionMode.value;
-                parameters.frameIndexForNoise = taaFrameIndex * (probeVolumeOptions.animateSamplingNoise.value ? 1 : 0);
-                parameters.reflNormalizationLowerClamp = 0.005f;
-                parameters.reflNormalizationUpperClamp = probeVolumeOptions.occlusionOnlyReflectionNormalization.value ? 1.0f : 7.0f;
-
-                parameters.skyOcclusionIntensity = skyOcclusion ? probeVolumeOptions.skyOcclusionIntensityMultiplier.value : 0.0f;
-                parameters.skyOcclusionShadingDirection = skyOcclusion && skyOcclusionShadingDirection;
-                parameters.regionCount = m_CurrentBakingSet != null ? m_CurrentBakingSet.bakedMaskCount : 0;
-                parameters.regionLayerMasks = (supportRenderingLayers && m_CurrentBakingSet != null) ? m_CurrentBakingSet.bakedLayerMasks : 0xFFFFFFFF;
-                parameters.worldOffset = probeVolumeOptions.worldOffset.value;
+                var parameters = GetShadingParameters(probeVolumeOptions, taaFrameIndex, supportRenderingLayers);
                 UpdateConstantBuffer(cmd, parameters);
             }
 
             return enableProbeVolumes;
+        }
+
+        // For a render pipeline that declares these variables in its own buffer. False while no data is loaded.
+        internal bool TryWriteShaderVariablesProbeVolumes(ProbeVolumesOptions probeVolumeOptions, int taaFrameIndex,
+            bool supportRenderingLayers, Span<Vector4> destination)
+        {
+            if (!DataHasBeenLoaded())
+                return false;
+
+            var parameters = GetShadingParameters(probeVolumeOptions, taaFrameIndex, supportRenderingLayers);
+            MemoryMarshal.Cast<Vector4, ShaderVariablesProbeVolumes>(destination)[0] = ComputeShaderVariables(parameters);
+            return true;
+        }
+
+        ProbeVolumeShadingParameters GetShadingParameters(ProbeVolumesOptions probeVolumeOptions, int taaFrameIndex,
+            bool supportRenderingLayers)
+        {
+            ProbeVolumeShadingParameters parameters;
+            parameters.normalBias = probeVolumeOptions.normalBias.value;
+            parameters.viewBias = probeVolumeOptions.viewBias.value;
+            parameters.scaleBiasByMinDistanceBetweenProbes = probeVolumeOptions.scaleBiasWithMinProbeDistance.value;
+            parameters.samplingNoise = probeVolumeOptions.samplingNoise.value;
+            parameters.weight = probeVolumeOptions.intensityMultiplier.value;
+            parameters.leakReductionMode = probeVolumeOptions.leakReductionMode.value;
+            parameters.frameIndexForNoise = taaFrameIndex * (probeVolumeOptions.animateSamplingNoise.value ? 1 : 0);
+            parameters.reflNormalizationLowerClamp = 0.005f;
+            parameters.reflNormalizationUpperClamp = probeVolumeOptions.occlusionOnlyReflectionNormalization.value ? 1.0f : 7.0f;
+
+            parameters.skyOcclusionIntensity = skyOcclusion ? probeVolumeOptions.skyOcclusionIntensityMultiplier.value : 0.0f;
+            parameters.skyOcclusionShadingDirection = skyOcclusion && skyOcclusionShadingDirection;
+            parameters.regionCount = m_CurrentBakingSet != null ? m_CurrentBakingSet.bakedMaskCount : 0;
+            parameters.regionLayerMasks = (supportRenderingLayers && m_CurrentBakingSet != null) ? m_CurrentBakingSet.bakedLayerMasks : 0xFFFFFFFF;
+            parameters.worldOffset = probeVolumeOptions.worldOffset.value;
+            return parameters;
         }
     }
 }

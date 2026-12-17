@@ -43,8 +43,8 @@ namespace UnityEngine.Rendering.Tests
             if (GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset)
                 Assert.Ignore("Surface Cache GI is a URP renderer feature; URP is not the current pipeline.");
 
-            if (!SurfaceCacheGIRendererFeature.HasSupportedRayTracingBackend())
-                Assert.Ignore("Surface Cache GI requires a hardware or compute ray tracing backend.");
+            if (!SurfaceCacheGIRendererFeature.IsSupportedOnCurrentDevice())
+                Assert.Ignore("Surface Cache GI is not supported on this device.");
 
             m_BuildTarget = EditorUserBuildSettings.activeBuildTarget;
             m_PreviousStaticBatching = PlayerSettings.GetStaticBatchingForPlatform(m_BuildTarget);

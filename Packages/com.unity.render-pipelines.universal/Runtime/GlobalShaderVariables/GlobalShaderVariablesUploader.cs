@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Unity.RenderPipelines.Core.Runtime.Shared;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering.Universal.Internal;
 
@@ -1349,6 +1351,27 @@ namespace UnityEngine.Rendering.Universal
             {
                 m_StagingVars.vars3D._RenderingLayerMaxInt = value;
                 Mark3DDirty(GlobalShaderVariablesOnly3DDirty._RenderingLayerMaxInt);
+            }
+        }
+
+        // Stages this camera's probe volume variables, nothing while no probe volume data is loaded.
+        internal void UpdateProbeVolumes(ProbeVolumesOptions probeVolumeOptions, int taaFrameIndex, bool supportRenderingLayers)
+        {
+            GlobalShaderVariablesProbeVolumes probeVolumes = default;
+            var rows = MemoryMarshal.Cast<GlobalShaderVariablesProbeVolumes, Vector4>(MemoryMarshal.CreateSpan(ref probeVolumes, 1));
+            if (ProbeVolumesBridge.TryWriteShaderVariables(probeVolumeOptions, taaFrameIndex, supportRenderingLayers, rows))
+                _ProbeVolumes = probeVolumes;
+        }
+
+        // Core's probe volume variables, staged as one group.
+        internal GlobalShaderVariablesProbeVolumes _ProbeVolumes
+        {
+            get => m_StagingVars.vars3D._ProbeVolumes;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            set
+            {
+                m_StagingVars.vars3D._ProbeVolumes = value;
+                Mark3DDirty(GlobalShaderVariablesOnly3DDirty._ProbeVolumes);
             }
         }
 

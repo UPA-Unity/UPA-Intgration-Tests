@@ -21,4 +21,5 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Unity.RenderPipelines.Multiple_SRP.EditorTests")]
 [assembly: InternalsVisibleTo("SRPSmoke.Editor.Tests")]
 [assembly: InternalsVisibleTo("UniversalEditorTests")]
+[assembly: InternalsVisibleTo("Unity.Testing.SRP.Universal.Foundation.Editor")]
 [assembly: InternalsVisibleTo("UniversalLightingRuntimeTests")]

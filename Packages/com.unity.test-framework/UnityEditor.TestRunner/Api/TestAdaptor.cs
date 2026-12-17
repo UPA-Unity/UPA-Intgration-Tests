@@ -14,7 +14,7 @@ namespace UnityEditor.TestTools.TestRunner.Api
 {
     internal class TestAdaptor : ITestAdaptor
     {
-        internal TestAdaptor(ITest test, ITestAdaptor[] children = null)
+        internal TestAdaptor(ITest test, ITestAdaptor[] children = null, string uniqueName = null)
         {
             Id = test.Id;
             Name = test.Name;
@@ -46,7 +46,7 @@ namespace UnityEditor.TestTools.TestRunner.Api
             SkipReason = test.GetSkipReason();
             ParentId = test.GetParentId();
             ParentFullName = test.GetParentFullName();
-            UniqueName = test.GetUniqueName();
+            UniqueName = uniqueName ?? test.GetUniqueName();
             ParentUniqueName = test.GetParentUniqueName();
             ChildIndex = childIndex;
             

@@ -21,6 +21,7 @@ using UnityEditor.ShaderGraph.ProviderSystem;
 using UnityEditor.Experimental;
 using UnityEditor.PackageManager.UI;
 using UnityEngine.Pool;
+using UnityEditor.UIElements;
 
 namespace UnityEditor.ShaderGraph.Drawing
 {

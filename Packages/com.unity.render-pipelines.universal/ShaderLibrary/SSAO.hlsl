@@ -327,6 +327,17 @@ half4 FragSSAO(Varyings input)
     half3 camTransform000102 = half3(_CameraViewProjections[unity_eyeIndex]._m00, _CameraViewProjections[unity_eyeIndex]._m01, _CameraViewProjections[unity_eyeIndex]._m02);
     half3 camTransform101112 = half3(_CameraViewProjections[unity_eyeIndex]._m10, _CameraViewProjections[unity_eyeIndex]._m11, _CameraViewProjections[unity_eyeIndex]._m12);
 
+    // Self-occlusion bias used to avoid self-shading. Depth reconstruction
+    // error grows with the world size a screen sample spans, so the bias tracks
+    // that size: eye depth in perspective, view height in orthographic.
+    // Orthographic uses height rather than depth because depth can go negative
+    // (negative near plane).
+    #if defined(_ORTHOGRAPHIC)
+        const half selfOcclusionBias = kBeta * half(length(_CameraViewYExtent[unity_eyeIndex].xyz));
+    #else
+        const half selfOcclusionBias = kBeta * centerHalfEyeDepth;
+    #endif
+
     const half rcpSampleCount = half(rcp(SAMPLE_COUNT));
     half ao = HALF_ZERO;
     half sHalf = HALF_MINUS_ONE;
@@ -373,7 +384,7 @@ half4 FragSSAO(Varyings input)
         half3 v_s2 = half3(ReconstructViewPos(uv_s1_01, eyeDepth_s) - centerViewPos);
 
         // Estimate the obscurance value
-        half dotVal = dot(v_s2, centerNormal) - kBeta * centerHalfEyeDepth;
+        half dotVal = dot(v_s2, centerNormal) - selfOcclusionBias;
         half a1 = max(dotVal, HALF_ZERO);
         half a2 = dot(v_s2, v_s2) + kEpsilon;
         ao += a1 * rcp(a2) * isInsideRadius;

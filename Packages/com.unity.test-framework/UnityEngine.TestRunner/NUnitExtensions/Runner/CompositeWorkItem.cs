@@ -79,8 +79,8 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
                                     //If we do not, the objects could be automatically destroyed when exiting playmode and could result in errors later on
                                     yield return null;
 
-                                    foreach (var child in ExecuteWithEditModeTestYieldHandling(
-                                        _unityOneTimeSetupTearDownCommand.ExecuteOneTimeSetUpEnumerable(Context)))
+                                    foreach (var child in ExecuteWithEditModeTestYieldHandling(GCStressTestCommand.StressSteps(
+                                        _unityOneTimeSetupTearDownCommand.ExecuteOneTimeSetUpEnumerable(Context))))
                                         yield return child;
 
 #if !UNITY_WEBGL
@@ -91,7 +91,7 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
                                         if (Result.ResultState.Status == TestStatus.Passed)
                                         {
                                             foreach (var child in ExecuteWithEditModeTestYieldHandling(
-                                                PerformOneTimeSetUpEnumerable()))
+                                                GCStressTestCommand.StressSteps(PerformOneTimeSetUpEnumerable())))
                                                 yield return child;
                                         }
                                     }
@@ -131,7 +131,7 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
                                     if (_hasAsyncOneTimeMethods)
                                     {
                                         foreach (var child in ExecuteWithEditModeTestYieldHandling(
-                                            PerformOneTimeTearDownEnumerable()))
+                                            GCStressTestCommand.StressSteps(PerformOneTimeTearDownEnumerable())))
                                             yield return child;
 
                                         PerformOneTimeTearDown();
@@ -142,8 +142,8 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
                                         PerformOneTimeTearDown();
                                     }
 
-                                    foreach (var child in ExecuteWithEditModeTestYieldHandling(
-                                        _unityOneTimeSetupTearDownCommand.ExecuteOneTimeTeardownEnumerable(Context)))
+                                    foreach (var child in ExecuteWithEditModeTestYieldHandling(GCStressTestCommand.StressSteps(
+                                        _unityOneTimeSetupTearDownCommand.ExecuteOneTimeTeardownEnumerable(Context))))
                                         yield return child;
                                 }
                             }
@@ -423,7 +423,8 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
             var logScope = new LogScope();
             try
             {
-                _setupCommand.Execute(Context);
+                using (GCStressTestCommand.ResumeIfEnabled())
+                    _setupCommand.Execute(Context);
                 logScope.EvaluateLogScope(true);
             }
             catch (Exception ex)
@@ -566,7 +567,8 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
             var logScope = new LogScope();
             try
             {
-                _teardownCommand.Execute(Context);
+                using (GCStressTestCommand.ResumeIfEnabled())
+                    _teardownCommand.Execute(Context);
                 logScope.EvaluateLogScope(true);
             }
             catch (Exception ex)

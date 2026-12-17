@@ -382,6 +382,9 @@ namespace UnityEditor.Rendering.Universal
 #if VOLUMETRIC_FOG
         static void DrawVolumetricsContent(UniversalRenderPipelineSerializedLight serializedLight, Editor owner)
         {
+            if (serializedLight.affectsVolumetricFogProp.boolValue && !serializedLight.affectsVolumetricFogProp.hasMultipleDifferentValues)
+                VolumetricFogSetupGuide.DrawNextStep(VolumetricFogSetupGuide.Inspector.Light, ((Light)owner.target).gameObject.scene);
+
             EditorGUILayout.PropertyField(serializedLight.affectsVolumetricFogProp, Styles.VolumetricEnable);
             using (new EditorGUI.DisabledScope(!serializedLight.affectsVolumetricFogProp.boolValue))
             using (new EditorGUI.IndentLevelScope())
@@ -441,9 +444,10 @@ namespace UnityEditor.Rendering.Universal
                     // The asset lists the toggle only at High quality, so below it the quality is what to change first
                     bool isToggleListed = asset.softShadowQuality >= SoftShadowQuality.High;
                     GUIContent toggle = isDirectional ? UniversalRenderPipelineAssetUI.Styles.mainLightShadowsPCSS : UniversalRenderPipelineAssetUI.Styles.additionalLightShadowsPCSS;
+                    string toggleName = UniversalRenderPipelineAssetUI.Styles.shadowsPCSS.text + " > " + toggle.text;
                     GUIContent message = isToggleListed ? Styles.PCSSNotEnabledInAsset : Styles.PCSSNotListedBelowHighQuality;
                     string propertyPath = isToggleListed ? (isDirectional ? "m_MainLightShadowsPCSS" : "m_AdditionalLightShadowsPCSS") : "m_SoftShadowQuality";
-                    EditorUtils.QualitySettingsHelpBox(string.Format(message.text, toggle.text), MessageType.Info, UniversalRenderPipelineAssetUI.Expandable.Shadows, propertyPath);
+                    EditorUtils.QualitySettingsHelpBox(string.Format(message.text, toggleName), MessageType.Info, UniversalRenderPipelineAssetUI.Expandable.Shadows, propertyPath);
                 }
                 else if (!UniversalRenderPipelineAssetUI.ValidateGraphicsAPIsForPCSS(out var unsupportedGraphicsApisMessage))
                 {

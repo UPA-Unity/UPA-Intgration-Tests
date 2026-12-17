@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
-using UnityEditor.Callbacks;
 
 namespace UnityEngine.InputSystem.Editor
 {
@@ -540,8 +539,9 @@ namespace UnityEngine.InputSystem.Editor
             m_CurrentlyRenderedTree = m_State.GetSelectedChild(m_CurrentlyRenderedTree);
         }
 
-        [DidReloadScripts]
-        private static void OnScriptReload()
+        // Called when the Editor starts and after every code reload, once open windows are restored, so they can be
+        // found and closed.
+        internal static void CloseOpenWindowsAfterCodeLoad()
         {
             CloseAllOpenWindows<AdvancedDropdownWindow>();
         }

@@ -421,9 +421,11 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
 
         void DeleteMeshBlas((EntityId mesh, int subMeshIndex, int meshLod) geomKey, MeshBlas blas)
         {
-            m_BlasInternalNodesAllocator.FreeAllocation(blas.bvhInternalNodesAlloc);
+            if (blas.bvhInternalNodesAlloc.valid)
+                m_BlasInternalNodesAllocator.FreeAllocation(blas.bvhInternalNodesAlloc);
             blas.bvhInternalNodesAlloc = BlockAllocator.Allocation.Invalid;
-            m_BlasLeafNodesAllocator.FreeAllocation(blas.bvhLeafNodesAlloc);
+            if (blas.bvhLeafNodesAlloc.valid)
+                m_BlasLeafNodesAllocator.FreeAllocation(blas.bvhLeafNodesAlloc);
             blas.bvhLeafNodesAlloc = BlockAllocator.Allocation.Invalid;
 
             m_BlasPositions.Remove(ref blas.blasVertices);
@@ -436,9 +438,11 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
 
         void DeleteProceduralBlas(int instanceHandle, ProceduralBlas blas)
         {
-            m_BlasInternalNodesAllocator.FreeAllocation(blas.bvhInternalNodesAlloc);
+            if (blas.bvhInternalNodesAlloc.valid)
+                m_BlasInternalNodesAllocator.FreeAllocation(blas.bvhInternalNodesAlloc);
             blas.bvhInternalNodesAlloc = BlockAllocator.Allocation.Invalid;
-            m_BlasLeafNodesAllocator.FreeAllocation(blas.bvhLeafNodesAlloc);
+            if (blas.bvhLeafNodesAlloc.valid)
+                m_BlasLeafNodesAllocator.FreeAllocation(blas.bvhLeafNodesAlloc);
             blas.bvhLeafNodesAlloc = BlockAllocator.Allocation.Invalid;
 
             m_ProceduralBlases.Remove(instanceHandle);
@@ -486,6 +490,14 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
 
         void BuildMissingBottomLevelAccelStructs(CommandBuffer cmd, GraphicsBuffer scratchBuffer)
         {
+            #if UNITY_EDITOR
+            if (m_UseCpuBuild)
+            {
+                CpuBuildMissingBottomLevelAccelStructs(cmd);
+                return;
+            }
+            #endif
+
             foreach (var meshBlas in m_MeshBlases.Values)
             {
                 if (meshBlas.bvhBuilt)
@@ -493,27 +505,17 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
 
                 meshBlas.buildInfo.vertices = m_BlasPositions.VertexBuffer;
 
-                #if UNITY_EDITOR
-                if (m_UseCpuBuild)
-                {
-                    CpuBuildForBottomLevelAccelStruct(cmd, meshBlas);
-                }
-                else
-                #endif
-                {
-                    var blasDesc = new BottomLevelAccelStruct {
-                        bvh = m_BlasInternalNodesBuffer,
-                        bvhOffset = (uint)meshBlas.bvhInternalNodesAlloc.block.offset,
-                        bvhLeaves = m_BlasLeafNodesBuffer,
-                        bvhLeavesOffset = (uint)meshBlas.bvhLeafNodesAlloc.block.offset,
-                    };
+                var blasDesc = new BottomLevelAccelStruct {
+                    bvh = m_BlasInternalNodesBuffer,
+                    bvhOffset = (uint)meshBlas.bvhInternalNodesAlloc.block.offset,
+                    bvhLeaves = m_BlasLeafNodesBuffer,
+                    bvhLeavesOffset = (uint)meshBlas.bvhLeafNodesAlloc.block.offset,
+                };
 
-                    m_RadeonRaysAPI.BuildMeshAccelStruct(
-                        cmd,
-                        meshBlas.buildInfo, ConvertFlagsToGpuBuild(m_BuildFlags),
-                        scratchBuffer, in blasDesc);
-
-                }
+                m_RadeonRaysAPI.BuildMeshAccelStruct(
+                    cmd,
+                    meshBlas.buildInfo, ConvertFlagsToGpuBuild(m_BuildFlags),
+                    scratchBuffer, in blasDesc);
 
                 meshBlas.bvhBuilt = true;
 
@@ -524,26 +526,17 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
 
             foreach (var proceduralBlas in m_ProceduralBlases.Values)
             {
-                #if UNITY_EDITOR
-                if (m_UseCpuBuild)
-                {
-                    CpuBuildForBottomLevelAccelStruct(cmd, proceduralBlas);
-                }
-                else
-                #endif
-                {
-                    var blasDesc = new BottomLevelAccelStruct {
-                        bvh = m_BlasInternalNodesBuffer,
-                        bvhOffset = (uint)proceduralBlas.bvhInternalNodesAlloc.block.offset,
-                        bvhLeaves = m_BlasLeafNodesBuffer,
-                        bvhLeavesOffset = (uint)proceduralBlas.bvhLeafNodesAlloc.block.offset,
-                    };
+                var blasDesc = new BottomLevelAccelStruct {
+                    bvh = m_BlasInternalNodesBuffer,
+                    bvhOffset = (uint)proceduralBlas.bvhInternalNodesAlloc.block.offset,
+                    bvhLeaves = m_BlasLeafNodesBuffer,
+                    bvhLeavesOffset = (uint)proceduralBlas.bvhLeafNodesAlloc.block.offset,
+                };
 
-                    m_RadeonRaysAPI.BuildProceduralAccelStruct(
-                        cmd,
-                        proceduralBlas.buildInfo, ConvertFlagsToGpuBuild(m_BuildFlags),
-                        scratchBuffer, in blasDesc);
-                }
+                m_RadeonRaysAPI.BuildProceduralAccelStruct(
+                    cmd,
+                    proceduralBlas.buildInfo, ConvertFlagsToGpuBuild(m_BuildFlags),
+                    scratchBuffer, in blasDesc);
 
                 #if UNIFIED_RT_CHECK_BVH_CONSISTENCY
                 CheckProceduralBlasConsistency(cmd, proceduralBlas);
@@ -676,7 +669,47 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
             return prims;
         }
 
-        void CpuBuildForBottomLevelAccelStruct(CommandBuffer cmd, Blas blas)
+        void CpuBuildMissingBottomLevelAccelStructs(CommandBuffer cmd)
+        {
+            var builtBlases = new List<(Blas blas, uint[] bvhBlob)>();
+            foreach (var meshBlas in m_MeshBlases.Values)
+            {
+                if (meshBlas.bvhBuilt)
+                    continue;
+
+                meshBlas.buildInfo.vertices = m_BlasPositions.VertexBuffer;
+                builtBlases.Add((meshBlas, CpuBuildBottomLevelAccelStruct(meshBlas)));
+            }
+
+            foreach (var proceduralBlas in m_ProceduralBlases.Values)
+                builtBlases.Add((proceduralBlas, CpuBuildBottomLevelAccelStruct(proceduralBlas)));
+
+            for (int i = 0; i < builtBlases.Count; ++i)
+            {
+                var blas = builtBlases[i].blas;
+                UploadCpuBuiltBottomLevelAccelStruct(cmd, blas, builtBlases[i].bvhBlob);
+                builtBlases[i] = default;
+
+                if (blas is MeshBlas meshBlas)
+                {
+                    meshBlas.bvhBuilt = true;
+
+                    #if UNIFIED_RT_CHECK_BVH_CONSISTENCY
+                    CheckMeshBlasConsistency(cmd, meshBlas);
+                    #endif
+                }
+                #if UNIFIED_RT_CHECK_BVH_CONSISTENCY
+                else
+                {
+                    CheckProceduralBlasConsistency(cmd, (ProceduralBlas)blas);
+                }
+                #endif
+            }
+
+            m_ProceduralBlases.Clear();
+        }
+
+        uint[] CpuBuildBottomLevelAccelStruct(Blas blas)
         {
             GpuBvhPrimitiveDescriptor[] prims = GetPrimitiveAabbsForCpuBuild(blas);
 
@@ -685,7 +718,6 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
             var internalNodeCount = bvhBlob[0];
             var leafNodeCount = bvhBlob[1];
             var bvhSizeInDwords = RadeonRaysAPI.BvhInternalNodeSizeInDwords() * ((int)internalNodeCount + 1);
-            var bvhLeavesSizeInDwords = bvhBlob.Length - bvhSizeInDwords;
 
             if (blas is MeshBlas meshBlas)
             {
@@ -720,12 +752,6 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
                 throw;
             }
 
-            var bvhStartInDwords = blas.bvhInternalNodesAlloc.block.offset * RadeonRaysAPI.BvhInternalNodeSizeInDwords();
-            cmd.SetBufferData(m_BlasInternalNodesBuffer, bvhBlob, 0, bvhStartInDwords, bvhSizeInDwords);
-
-            var bvhLeavesStartInDwords = blas.bvhLeafNodesAlloc.block.offset * RadeonRaysAPI.BvhLeafNodeSizeInDwords();
-            cmd.SetBufferData(m_BlasLeafNodesBuffer, bvhBlob, bvhSizeInDwords, bvhLeavesStartInDwords, bvhLeavesSizeInDwords);
-
             // read blas aabb from bvh header.
             blas.aabbForCpuBuild = AABB.Empty;
             blas.aabbForCpuBuild.Min.x = math.asfloat(bvhBlob[4]);
@@ -734,8 +760,21 @@ namespace UnityEngine.Rendering.UnifiedRayTracing
             blas.aabbForCpuBuild.Max.x = math.asfloat(bvhBlob[7]);
             blas.aabbForCpuBuild.Max.y = math.asfloat(bvhBlob[8]);
             blas.aabbForCpuBuild.Max.z = math.asfloat(bvhBlob[9]);
+
+            return bvhBlob;
         }
 
+        void UploadCpuBuiltBottomLevelAccelStruct(CommandBuffer cmd, Blas blas, uint[] bvhBlob)
+        {
+            var bvhSizeInDwords = RadeonRaysAPI.BvhInternalNodeSizeInDwords() * ((int)bvhBlob[0] + 1);
+            var bvhLeavesSizeInDwords = bvhBlob.Length - bvhSizeInDwords;
+
+            var bvhStartInDwords = blas.bvhInternalNodesAlloc.block.offset * RadeonRaysAPI.BvhInternalNodeSizeInDwords();
+            cmd.SetBufferData(m_BlasInternalNodesBuffer, bvhBlob, 0, bvhStartInDwords, bvhSizeInDwords);
+
+            var bvhLeavesStartInDwords = blas.bvhLeafNodesAlloc.block.offset * RadeonRaysAPI.BvhLeafNodeSizeInDwords();
+            cmd.SetBufferData(m_BlasLeafNodesBuffer, bvhBlob, bvhSizeInDwords, bvhLeavesStartInDwords, bvhLeavesSizeInDwords);
+        }
 
         TopLevelAccelStruct CpuBuildForTopLevelAccelStruct(CommandBuffer cmd, List<RadeonRaysInstance> instances, RadeonRays.Instance[] radeonRaysInstances)
         {

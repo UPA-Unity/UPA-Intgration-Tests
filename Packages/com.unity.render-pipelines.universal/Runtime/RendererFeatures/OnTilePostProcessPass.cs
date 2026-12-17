@@ -111,7 +111,9 @@ public class OnTilePostProcessPass : ScriptableRenderPass
         // The code below can then also use resourceData.isActiveTargetBackBuffer correctly for robustness.
         resourceData.SwitchActiveTexturesToBackbuffer();
 
-        SetupVignette(m_OnTileUberMaterial, cameraData.xr, srcDesc.width, srcDesc.height, vignette);
+        var vignetteParams = new VignetteParams();
+        vignetteParams.Setup(vignette, srcDesc.width, srcDesc.height, cameraData.xr, VignetteMode.ScreenSpace, GeometryVignetteFeature.GetActiveVignetteMode(vignette, cameraData.renderer));
+        vignetteParams.Apply(m_OnTileUberMaterial);
         SetupLut(m_OnTileUberMaterial, colorLookup, colorAdjustments, lutSize);
         SetupTonemapping(m_OnTileUberMaterial, tonemapping, isHdrGrading: postProcessingData.gradingMode == ColorGradingMode.HighDynamicRange);
         SetupGrain(m_OnTileUberMaterial, cameraData, filmgrain, m_FilmGrainTextures);
@@ -332,66 +334,6 @@ public class OnTilePostProcessPass : ScriptableRenderPass
         material.SetVector(ShaderConstants._UserLut_Params, userLutParams);
     }
 
-#region Vignette
-
-
-    //these methods should be publicly available for user features
-    void SetupVignette(Material material, XRPass xrPass, int width, int height, Vignette vignette)
-    {
-        var color = vignette.color.value;
-        var center = vignette.center.value;
-        var aspectRatio = width / (float)height;
-
-#if ENABLE_VR
-        if (xrPass != null && xrPass.enabled)
-        {
-            if (xrPass.singlePassEnabled)
-            {
-                Vector4 vignetteXRCenter;
-                var xrLayout = XRSystem.currentLayout;
-
-                if (xrPass.isQuadViewInnerPass)
-                {
-                    // Second pass (inner views): Reuse the cached peripheral vignette center
-                    // This ensures vignette is calculated in the outer UV space after remapping
-                    vignetteXRCenter = xrLayout.quadView.cachedPeripheralVignetteCenter;
-                    // In quad view we need to also apply the aspect ratio correction to the vignette as the UV remapping will cause it to be stretched/squashed if not corrected
-                    aspectRatio *= xrPass.uvScales.y / xrPass.uvScales.x;
-                }
-                else
-                {
-                    // First pass (peripheral/outer views): Calculate and cache the vignette center
-                    vignetteXRCenter = xrPass.ApplyXRViewCenterOffset(center);
-                    if (xrLayout != null)
-                        xrLayout.quadView.cachedPeripheralVignetteCenter = vignetteXRCenter;
-                }
-                material.SetVector(ShaderConstants._Vignette_ParamsXR, vignetteXRCenter);
-            }
-            else
-            {
-                // In multi-pass mode we need to modify the eye center with the values from .xy of the corrected
-                // center since the version of the shader that is not single-pass will use the value in _Vignette_Params2
-                center = xrPass.ApplyXRViewCenterOffset(center);
-            }
-        }
-#endif
-
-        var v1 = new Vector4(
-            color.r, color.g, color.b,
-            vignette.rounded.value ? aspectRatio : 1f
-        );
-        var v2 = new Vector4(
-            center.x, center.y,
-            vignette.intensity.value * 3f,
-            vignette.smoothness.value * 5f
-        );
-
-        material.SetVector(ShaderConstants._Vignette_Params1, v1);
-        material.SetVector(ShaderConstants._Vignette_Params2, v2);
-    }
-
-#endregion
-
     private void SetupTonemapping(Material onTileUberMaterial, Tonemapping tonemapping, bool isHdrGrading)
     {
         CoreUtils.SetKeyword(m_OnTileUberMaterial, ShaderKeywordStrings.HDRGrading, isHdrGrading);
@@ -448,9 +390,6 @@ public class OnTilePostProcessPass : ScriptableRenderPass
 
     static class ShaderConstants
     {
-        public static readonly int _Vignette_Params1 = Shader.PropertyToID("_Vignette_Params1");
-        public static readonly int _Vignette_Params2 = Shader.PropertyToID("_Vignette_Params2");
-        public static readonly int _Vignette_ParamsXR = Shader.PropertyToID("_Vignette_ParamsXR");
         public static readonly int _Lut_Params = Shader.PropertyToID("_Lut_Params");
         public static readonly int _UserLut_Params = Shader.PropertyToID("_UserLut_Params");
         public static readonly int _InternalLut = Shader.PropertyToID("_InternalLut");

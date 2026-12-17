@@ -81,6 +81,11 @@ ClusterIterator ClusterInit(float2 normalizedScreenSpaceUV, float3 positionWS, i
 
 #if !URP_FP_DISABLE_ZBINNING
     uint header = LoadZBin(zBinHeaderIndex);
+#if defined(SHADER_API_GLES3)
+    // Never true with valid zbins: bounding the max index here avoids slow code and GPU hangs on PowerVR GE8320.
+    if ((header >> 16) >= URP_FP_WORDS_PER_TILE * 32u)
+        header = 0x0000FFFFu;
+#endif
 #else
     uint header;
     if (headerIndex == 0)

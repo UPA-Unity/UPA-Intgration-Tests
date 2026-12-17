@@ -1056,7 +1056,7 @@ namespace UnityEngine.Rendering
                 name
             );
 
-            rth.referenceSize = actualDimensions;
+            rth.referenceSize = new Vector2Int(GetMaxWidth(), GetMaxHeight());
             rth.scaleFactor = scaleFactor;
 
             return rth;
@@ -1150,7 +1150,7 @@ namespace UnityEngine.Rendering
             int height = Mathf.Max(Mathf.RoundToInt(scaleFactor.y * GetMaxHeight()), 1);
 
             var rth = AllocAutoSizedRenderTexture(width, height, info);
-            rth.referenceSize = new Vector2Int(width, height);
+            rth.referenceSize = new Vector2Int(GetMaxWidth(), GetMaxHeight());
 
             if (info.enableShadingRate)
             {
@@ -1334,7 +1334,7 @@ namespace UnityEngine.Rendering
                 name
             );
 
-            rth.referenceSize = actualDimensions;
+            rth.referenceSize = new Vector2Int(GetMaxWidth(), GetMaxHeight());
             rth.scaleFunc = scaleFunc;
 
             return rth;
@@ -1358,7 +1358,7 @@ namespace UnityEngine.Rendering
             int height = Mathf.Max(scaleFactor.y, 1);
 
             var rth = AllocAutoSizedRenderTexture(width, height, info);
-            rth.referenceSize = new Vector2Int(width, height);
+            rth.referenceSize = new Vector2Int(GetMaxWidth(), GetMaxHeight());
 
             if (info.enableShadingRate)
             {

@@ -1191,7 +1191,7 @@ namespace UnityEditor.Rendering
             {
                 if (data[i] == null)
                 {
-                    data[i] = Undo.AddComponent<T>(((Component)targets[i]).gameObject);
+                    data[i] = ObjectFactory.AddComponent<T>(((Component)targets[i]).gameObject);
                     if (initDefault != null)
                     {
                         initDefault(data[i]);

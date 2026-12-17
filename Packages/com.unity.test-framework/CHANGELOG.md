@@ -3,9 +3,11 @@
 ## [1.9.1] - 2026-12-08
 - Added an internal hook that lets another package report test runs, including custom spans, in place of the test framework's own Unity Test Protocol reporting.
 - The installed test-run reporter now decides which log lines are its own and are kept out of test output, instead of the test framework's Unity Test Protocol logger.
+- Added an internal hook that lets a package announce a file a test produced, such as a result image, to the installed test-run reporter, which publishes its path.
 
 ## [1.9.0] - 2026-08-14
 - Fixed the pause after a domain reload in an Edit Mode run getting longer with every test that had already finished.
+- Reduced the pause after a domain reload in an Edit Mode run by not preparing tests that already finished to run again.
 - The "Detect ALC Leaks" toggle in the Test Runner window is now a dropdown with "Off", "End of run" and "After every reload". "After every reload" also checks for AssemblyLoadContext leaks after each code reload during the run and logs a leak report right after the reload that leaked, which ties a leak to the test that caused it. It applies to the run only, and only the end-of-run check fails the run. A saved "Detect ALC Leaks" setting maps to "End of run". Command-line runs enable it with `-enable-alc-leak-detection each-reload` (SCP-2307).
 - Fixed "Export Results" in the Test Runner window being disabled after a domain reload, including the one forced at the end of a run by the "Detect ALC Leaks" toggle. The latest results are now kept in the project's `Temp` folder across a domain reload, so they can still be exported until the editor exits.
 - Every test and suite the test framework reports over the Unity Test Protocol now names its parent from one stack of open tests and suites, which the editor keeps across a domain reload. Their span ids are now random and kept with that stack, instead of being derived from test names and a per-launch salt; the run's root span still has no parent and is filed under the process that ran it.

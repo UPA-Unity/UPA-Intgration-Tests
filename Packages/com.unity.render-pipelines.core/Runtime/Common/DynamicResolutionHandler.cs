@@ -462,9 +462,13 @@ namespace UnityEngine.Rendering
 
             m_PrevFraction = m_CurrentFraction;
 
+            // The ScalableBufferManager scale is global, so always flush it: a camera that doesn't use hardware
+            // dynamic resolution must reset the scale that a hardware camera set earlier in the frame.
+            bool hardwareStateChanged = FlushScalableBufferManagerState();
+
             if (!m_ForceSoftwareFallback && type == DynamicResolutionType.Hardware)
             {
-                hardwareResolutionChanged = FlushScalableBufferManagerState();
+                hardwareResolutionChanged = hardwareStateChanged;
                 if (ScalableBufferManager.widthScaleFactor != m_PrevHWScaleWidth ||
                     ScalableBufferManager.heightScaleFactor != m_PrevHWScaleHeight)
                 {

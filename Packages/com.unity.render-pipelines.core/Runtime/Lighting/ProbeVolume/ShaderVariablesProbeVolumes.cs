@@ -1,5 +1,4 @@
 using System;
-using Unity.Mathematics;
 
 namespace UnityEngine.Rendering
 {
@@ -64,7 +63,8 @@ namespace UnityEngine.Rendering
         ValidityAndNormalBased = Quality,
     }
 
-    [GenerateHLSL(needAccessors = false, generateCBuffer = true, constantRegister = (int)APVConstantBufferRegister.GlobalRegister)]
+    // Members only: ProbeVolume.hlsl, or the render pipeline, declares the constant buffer around them.
+    [GenerateHLSL(needAccessors = false, omitStructDeclaration = true)]
     internal unsafe struct ShaderVariablesProbeVolumes
     {
         public Vector4 _Offset_LayerCount;
@@ -73,9 +73,11 @@ namespace UnityEngine.Rendering
         public Vector4 _PoolDim_MinBrickSize;
         public Vector4 _RcpPoolDim_XY;
         public Vector4 _MinEntryPos_Noise;
-        public uint4 _EntryCount_X_XY_LeakReduction;
+        // Bits of uints, read with asuint() like _ProbeVolumeLayerMask.
+        public Vector4 _EntryCount_X_XY_LeakReduction;
         public Vector4 _Biases_NormalizationClamp;
         public Vector4 _FrameIndex_Weights;
-        public uint4 _ProbeVolumeLayerMask;
+        // The bits of four uint masks, read with asuint(): loose uniform fills convert integer vectors through floats.
+        public Vector4 _ProbeVolumeLayerMask;
     }
 }

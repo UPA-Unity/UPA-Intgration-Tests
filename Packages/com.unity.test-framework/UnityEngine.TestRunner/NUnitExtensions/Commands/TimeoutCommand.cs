@@ -34,7 +34,7 @@ namespace UnityEngine.TestTools
             {
                 if (HasTimedOut(context))
                 {
-                    context.CurrentResult.SetResult(ResultState.Error, new UnityTestTimeoutException(context.TestCaseTimeout).Message);
+                    context.CurrentResult.SetResult(ResultState.Error, new UnityTestTimeoutException(GCStressTestCommand.ScaleTimeout(context.TestCaseTimeout)).Message);
                     yield break;
                 }
                 yield return iterator;
@@ -43,14 +43,14 @@ namespace UnityEngine.TestTools
             if (HasTimedOut(context))
             {
                 context.CurrentResult.SetResult(ResultState.Error,
-                    new UnityTestTimeoutException(context.TestCaseTimeout).Message);
+                    new UnityTestTimeoutException(GCStressTestCommand.ScaleTimeout(context.TestCaseTimeout)).Message);
             }
         }
 
         private static bool HasTimedOut(ITestExecutionContext context)
         {
             return Stopwatch.GetTimestamp() - context.StartTicks >
-                   context.TestCaseTimeout * (Stopwatch.Frequency / 1000f);
+                   GCStressTestCommand.ScaleTimeout(context.TestCaseTimeout) * (Stopwatch.Frequency / 1000f);
         }
     }
 }

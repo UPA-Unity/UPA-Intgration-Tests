@@ -1606,13 +1606,15 @@ namespace UnityEngine.Rendering.Universal
             }
             else
             {
+                int msaaSamples = SystemInfo.GetRenderTextureSupportedMSAASampleCount(camera.targetTexture.descriptor);
                 cameraData.backbufferColor = new RenderTargetInfo
                 {
                     width = camera.targetTexture.width,
                     height = camera.targetTexture.height,
                     volumeDepth = camera.targetTexture.volumeDepth,
-                    msaaSamples = SystemInfo.GetRenderTextureSupportedMSAASampleCount(camera.targetTexture.descriptor),
+                    msaaSamples = msaaSamples,
                     format = camera.targetTexture.graphicsFormat,
+                    bindMS = camera.targetTexture.bindTextureMS && msaaSamples > 1,
                 };
                 // Load and store are rejected on memoryless surfaces wherever they can't be stored
                 var targetMemoryless = SystemInfoBridge.canStoreMemorylessTextures

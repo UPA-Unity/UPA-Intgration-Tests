@@ -26,7 +26,8 @@ namespace UnityEngine.Rendering
     /// <summary>
     /// An Asset which holds a set of settings to use with a <see cref="Probe Reference Volume"/>.
     /// </summary>
-    [CoreRPHelpURL("probevolumes-usebakingsets", "com.unity.render-pipelines.high-definition")]
+    [PipelineHelpURL("UniversalRenderPipelineAsset", "urp/probevolumes-usebakingsets")]
+    [PipelineHelpURL("HDRenderPipelineAsset", "probevolumes-usebakingsets")]
     public sealed partial class ProbeVolumeBakingSet : ScriptableObject, ISerializationCallbackReceiver
     {
         internal enum Version

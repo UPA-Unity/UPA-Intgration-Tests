@@ -1,0 +1,20 @@
+{
+    "name": "Unity.RenderPipelines.Core.ProbeVolume2.Runtime",
+    "rootNamespace": "",
+    "references": [
+        "Unity.Collections",
+        "Unity.Mathematics",
+        "Unity.Burst"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "ADAPTIVE_PROBE_VOLUMES_V2"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

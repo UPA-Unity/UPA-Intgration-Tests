@@ -22,18 +22,16 @@
 
 // Generated from UnityEngine.Rendering.ShaderVariablesProbeVolumes
 // PackingRules = Exact
-GLOBAL_CBUFFER_START(ShaderVariablesProbeVolumes, b6)
     float4 _Offset_LayerCount;
     float4 _MinLoadedCellInEntries_IndirectionEntryDim;
     float4 _MaxLoadedCellInEntries_RcpIndirectionEntryDim;
     float4 _PoolDim_MinBrickSize;
     float4 _RcpPoolDim_XY;
     float4 _MinEntryPos_Noise;
-    uint4 _EntryCount_X_XY_LeakReduction;
+    float4 _EntryCount_X_XY_LeakReduction;
     float4 _Biases_NormalizationClamp;
     float4 _FrameIndex_Weights;
-    uint4 _ProbeVolumeLayerMask;
-CBUFFER_END
+    float4 _ProbeVolumeLayerMask;
 
 
 #endif

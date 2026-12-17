@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -9,6 +10,25 @@ namespace UnityEditor.Rendering.Tests
     {
         class Volumes
         {
+            CultureInfo m_PreviousCulture;
+
+            // UUM-166718: values must use the invariant culture also on decimal-comma systems
+            [SetUp]
+            public void SetUp()
+            {
+                var decimalCommaCulture = new CultureInfo("de-DE");
+                Assume.That(decimalCommaCulture.NumberFormat.NumberDecimalSeparator, Is.EqualTo(","));
+
+                m_PreviousCulture = CultureInfo.CurrentCulture;
+                CultureInfo.CurrentCulture = decimalCommaCulture;
+            }
+
+            [TearDown]
+            public void TearDown()
+            {
+                CultureInfo.CurrentCulture = m_PreviousCulture;
+            }
+
             static TestCaseData[] s_TestCaseDatasVolumeParameters =
             {
                 new TestCaseData(null).Returns("N/A"), new TestCaseData(new FloatParameter(101.01f)).Returns("101.01"),

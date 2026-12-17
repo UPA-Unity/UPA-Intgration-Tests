@@ -20,7 +20,13 @@ namespace UnityEngine.PathTracing.Integration
 
         public void Build(CommandBuffer commandBuffer, RayTracingContext rayTracingContext, UVMesh uvMesh, BuildFlags buildFlags)
         {
-            var options = new AccelerationStructureOptions() { buildFlags = buildFlags };
+            var options = new AccelerationStructureOptions()
+            {
+                buildFlags = buildFlags,
+#if UNITY_EDITOR
+                useCPUBuild = true,
+#endif
+            };
             _uvAS = rayTracingContext.CreateAccelerationStructure(options);
             Debug.Assert(_uvAS is not null);
 

@@ -61,8 +61,11 @@ namespace UnityEngine.Rendering.Universal
         _MainLightPCSSAtlas = 1u << 29,
         _MainLightPCSSScalars = 1u << 30,
 
-        // Keep this referencing the last bit declared above when adding a variable.
-        All = (_MainLightPCSSScalars << 1) - 1u,
+        // Adaptive Probe Volumes, one bit for the ten members.
+        _ProbeVolumes = 1u << 31,
+
+        // Every bit is used: the next variable needs a wider type.
+        All = uint.MaxValue,
     }
 }
 
@@ -289,6 +292,11 @@ namespace UnityEngine.Rendering.Universal
         // one cache line, see guideline 5 in GlobalShaderVariables.
         public MainLightShadowMatrices _MainLightWorldToShadow; // GlobalShaderVariables.hlsl
 
+        // Adaptive Probe Volumes, filled by UpdateProbeVolumes.
+        internal GlobalShaderVariablesProbeVolumes _ProbeVolumes; // ProbeVolume.hlsl
+        public Vector4 _URPPadding5; // Keeps the next matrices on 64 byte lines.
+        public Vector4 _URPPadding6;
+
         // Main Light cookie
         public Matrix4x4 _MainLightWorldToLight; // LightCookieInput.hlsl
 
@@ -306,6 +314,22 @@ namespace UnityEngine.Rendering.Universal
 
         // _ScaleBiasRt is not here on purpose: DrawObjectsPass and RenderingUtils.SetScaleBiasRt derive it from the
         // render target of the pass, so it stays per-pass state until those call sites are converted.
+    }
+
+    // Core's ShaderVariablesProbeVolumes, member for member: ProbeVolumesBridge copies it in.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct GlobalShaderVariablesProbeVolumes
+    {
+        public Vector4 _Offset_LayerCount;
+        public Vector4 _MinLoadedCellInEntries_IndirectionEntryDim;
+        public Vector4 _MaxLoadedCellInEntries_RcpIndirectionEntryDim;
+        public Vector4 _PoolDim_MinBrickSize;
+        public Vector4 _RcpPoolDim_XY;
+        public Vector4 _MinEntryPos_Noise;
+        public Vector4 _EntryCount_X_XY_LeakReduction;
+        public Vector4 _Biases_NormalizationClamp;
+        public Vector4 _FrameIndex_Weights;
+        public Vector4 _ProbeVolumeLayerMask;
     }
 
     internal static class GlobalShaderVariablesOnly3DExtensions
@@ -369,6 +393,22 @@ namespace UnityEngine.Rendering.Universal
             if ((dirty & Dirty._AdditionalLightsCookieAtlasTextureFormat) != 0) cmd.SetGlobalFloat(PropertyId.additionalLightsCookieAtlasTextureFormat, vars._AdditionalLightsCookieAtlasTextureFormat);
             if ((dirty & Dirty._RenderingLayerMaxInt) != 0) cmd.SetGlobalInt(ShaderPropertyId.renderingLayerMaxInt, (int)vars._RenderingLayerMaxInt);
             if ((dirty & Dirty._EnableProbeVolumes) != 0) cmd.SetGlobalInt(PropertyId.enableProbeVolumes, (int)vars._EnableProbeVolumes);
+
+            // Adaptive Probe Volumes
+            if ((dirty & Dirty._ProbeVolumes) != 0)
+            {
+                ref readonly var apv = ref vars._ProbeVolumes;
+                cmd.SetGlobalVector(PropertyId.offsetLayerCount, apv._Offset_LayerCount);
+                cmd.SetGlobalVector(PropertyId.minLoadedCellInEntriesIndirectionEntryDim, apv._MinLoadedCellInEntries_IndirectionEntryDim);
+                cmd.SetGlobalVector(PropertyId.maxLoadedCellInEntriesRcpIndirectionEntryDim, apv._MaxLoadedCellInEntries_RcpIndirectionEntryDim);
+                cmd.SetGlobalVector(PropertyId.poolDimMinBrickSize, apv._PoolDim_MinBrickSize);
+                cmd.SetGlobalVector(PropertyId.rcpPoolDimXY, apv._RcpPoolDim_XY);
+                cmd.SetGlobalVector(PropertyId.minEntryPosNoise, apv._MinEntryPos_Noise);
+                cmd.SetGlobalVector(PropertyId.entryCountXXYLeakReduction, apv._EntryCount_X_XY_LeakReduction);
+                cmd.SetGlobalVector(PropertyId.biasesNormalizationClamp, apv._Biases_NormalizationClamp);
+                cmd.SetGlobalVector(PropertyId.frameIndexWeights, apv._FrameIndex_Weights);
+                cmd.SetGlobalVector(PropertyId.probeVolumeLayerMask, apv._ProbeVolumeLayerMask);
+            }
         }
 
         // Private on purpose: a raw SetGlobal with one of these ids would bypass the staging dirty flags, and in
@@ -415,6 +455,18 @@ namespace UnityEngine.Rendering.Universal
             public static readonly int mainLightCookieTextureFormat = Shader.PropertyToID("_MainLightCookieTextureFormat");
             public static readonly int additionalLightsCookieAtlasTextureFormat = Shader.PropertyToID("_AdditionalLightsCookieAtlasTextureFormat");
             public static readonly int enableProbeVolumes = Shader.PropertyToID("_EnableProbeVolumes");
+
+            // Adaptive Probe Volumes
+            public static readonly int offsetLayerCount = Shader.PropertyToID("_Offset_LayerCount");
+            public static readonly int minLoadedCellInEntriesIndirectionEntryDim = Shader.PropertyToID("_MinLoadedCellInEntries_IndirectionEntryDim");
+            public static readonly int maxLoadedCellInEntriesRcpIndirectionEntryDim = Shader.PropertyToID("_MaxLoadedCellInEntries_RcpIndirectionEntryDim");
+            public static readonly int poolDimMinBrickSize = Shader.PropertyToID("_PoolDim_MinBrickSize");
+            public static readonly int rcpPoolDimXY = Shader.PropertyToID("_RcpPoolDim_XY");
+            public static readonly int minEntryPosNoise = Shader.PropertyToID("_MinEntryPos_Noise");
+            public static readonly int entryCountXXYLeakReduction = Shader.PropertyToID("_EntryCount_X_XY_LeakReduction");
+            public static readonly int biasesNormalizationClamp = Shader.PropertyToID("_Biases_NormalizationClamp");
+            public static readonly int frameIndexWeights = Shader.PropertyToID("_FrameIndex_Weights");
+            public static readonly int probeVolumeLayerMask = Shader.PropertyToID("_ProbeVolumeLayerMask");
         }
     }
 }

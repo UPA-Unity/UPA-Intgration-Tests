@@ -5,7 +5,15 @@
 //#define USE_APV_TEXTURE_HALF
 #endif // SHADER_API_MOBILE || SHADER_API_SWITCH || SHADER_API_SWITCH2
 
+// A render pipeline that declares these members in its own constant buffer defines UNITY_PROBE_VOLUMES_VARIABLES_PROVIDED.
+#if !defined(UNITY_PROBE_VOLUMES_VARIABLES_PROVIDED)
+#if defined(SHADERVARIABLESPROBEVOLUMES_CS_HLSL)
+#error "Include ProbeVolume.hlsl before ShaderVariablesProbeVolumes.cs.hlsl, which holds the members of the buffer declared here."
+#endif
+GLOBAL_CBUFFER_START(ShaderVariablesProbeVolumes, b6) // b6 = APVConstantBufferRegister.GlobalRegister
 #include "Packages/com.unity.render-pipelines.core/Runtime/Lighting/ProbeVolume/ShaderVariablesProbeVolumes.cs.hlsl"
+CBUFFER_END
+#endif
 #include "Packages/com.unity.render-pipelines.core/Runtime/Lighting/SurfaceCache/VectorLogic.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/SphericalHarmonics.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
@@ -20,8 +28,8 @@
 #define _APVRcpPoolDimXY _RcpPoolDim_XY.w
 #define _APVMinEntryPosition _MinEntryPos_Noise.xyz
 #define _APVSamplingNoise _MinEntryPos_Noise.w
-#define _APVEntryCount _EntryCount_X_XY_LeakReduction.xy
-#define _APVLeakReductionMode _EntryCount_X_XY_LeakReduction.z
+#define _APVEntryCount asuint(_EntryCount_X_XY_LeakReduction.xy)
+#define _APVLeakReductionMode asuint(_EntryCount_X_XY_LeakReduction.z)
 #define _APVNormalBias _Biases_NormalizationClamp.x
 #define _APVViewBias _Biases_NormalizationClamp.y
 #define _APVMinLoadedCellInEntries _MinLoadedCellInEntries_IndirectionEntryDim.xyz
@@ -533,17 +541,18 @@ uint LoadValidityMask(APVResources apvRes, uint renderingLayer, int3 coord)
     else
     {
         // If the object is on none of the masks, enable all layers to still sample validity correctly
-        uint globalLayer = _ProbeVolumeLayerMask[0] | _ProbeVolumeLayerMask[1] | _ProbeVolumeLayerMask[2] | _ProbeVolumeLayerMask[3];
+        uint4 layerMask = asuint(_ProbeVolumeLayerMask);
+        uint globalLayer = layerMask[0] | layerMask[1] | layerMask[2] | layerMask[3];
         if ((renderingLayer & globalLayer) == 0) renderingLayer = 0xFFFFFFFF;
 
         validityMask = 0;
-        if ((renderingLayer & _ProbeVolumeLayerMask[0]) != 0)
+        if ((renderingLayer & layerMask[0]) != 0)
             validityMask = asuint(rawValidity);
-        if ((renderingLayer & _ProbeVolumeLayerMask[1]) != 0)
+        if ((renderingLayer & layerMask[1]) != 0)
             validityMask |= asuint(rawValidity) >> 8;
-        if ((renderingLayer & _ProbeVolumeLayerMask[2]) != 0)
+        if ((renderingLayer & layerMask[2]) != 0)
             validityMask |= asuint(rawValidity) >> 16;
-        if ((renderingLayer & _ProbeVolumeLayerMask[3]) != 0)
+        if ((renderingLayer & layerMask[3]) != 0)
             validityMask |= asuint(rawValidity) >> 24;
         validityMask = validityMask & 0xFF;
     }

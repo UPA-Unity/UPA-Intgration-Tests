@@ -17,6 +17,9 @@ namespace UnityEngine.Rendering
 {
     public partial class DebugUI
     {
+        // Event raised when a field value of any type changes.
+        internal static event Action onFieldValueChanged;
+
         /// <summary>
         /// Generic field.
         /// </summary>
@@ -125,6 +128,7 @@ namespace UnityEngine.Rendering
 
                     setter(v);
                     onValueChanged?.Invoke(this, v);
+                    onFieldValueChanged?.Invoke();
                 }
             }
 
@@ -160,7 +164,7 @@ namespace UnityEngine.Rendering
                 valueContainer.AddToClassList("debug-window-historyboolfield");
                 var label = new Label(displayName)
                 {
-                    style = { width = ValueTuple.GetLabelWidth(m_Context) }
+                    style = { width = ValueTuple.GetLabelWidth(buildContext) }
                 };
                 label.AddToClassList("debug-window-search-filter-target");
                 valueContainer.Add(label);
@@ -173,7 +177,7 @@ namespace UnityEngine.Rendering
                     setter = setter,
                 };
                 childWidgets.Add(boolField);
-                valueContainer.Add(boolField.ToVisualElement(m_Context));
+                valueContainer.Add(boolField.ToVisualElement(buildContext));
 
                 foreach (var value in historyGetter)
                 {
@@ -184,7 +188,7 @@ namespace UnityEngine.Rendering
                     };
                     childWidgets.Add(historyBoolField);
 
-                    var field = historyBoolField.ToVisualElement(m_Context);
+                    var field = historyBoolField.ToVisualElement(buildContext);
                     field.SetEnabled(false);
                     valueContainer.Add(field);
                 }
@@ -285,7 +289,7 @@ namespace UnityEngine.Rendering
             /// <inheritdoc/>
             protected override VisualElement Create()
             {
-                if (m_Context.IsAnyRuntimeContext())
+                if (buildContext.IsAnyRuntimeContext())
                 {
                     var field = new UIElements.IntegerField();
                     DebugUIStepperHelper.AddStepper(
@@ -384,7 +388,7 @@ namespace UnityEngine.Rendering
             protected override VisualElement Create()
             {
                 var field = new UIElements.UnsignedIntegerField();
-                if (m_Context.IsAnyRuntimeContext())
+                if (buildContext.IsAnyRuntimeContext())
                 {
                     field.RegisterCallback<FocusOutEvent>(evt =>
                     {
@@ -487,7 +491,7 @@ namespace UnityEngine.Rendering
             /// <inheritdoc/>
             protected override VisualElement Create()
             {
-                if (m_Context.IsAnyRuntimeContext())
+                if (buildContext.IsAnyRuntimeContext())
                 {
                     var field = new UIElements.FloatField();
                     DebugUIStepperHelper.AddStepper(
@@ -569,13 +573,13 @@ namespace UnityEngine.Rendering
                 })
                 .Every(100));
                 maskField.AddToClassList(UIElements.BaseField<int>.alignedFieldUssClassName);
-                HackPopupHoverColor(maskField, m_Context);
+                HackPopupHoverColor(maskField, buildContext);
 
                 var content = new VisualElement();
                 content.AddToClassList("debug-window-renderinglayerfield__content");
                 foreach (var child in children)
                 {
-                    var childUIElement = child.ToVisualElement(m_Context);
+                    var childUIElement = child.ToVisualElement(buildContext);
                     if (childUIElement != null)
                     {
                         childUIElement.RemoveFromClassList("debug-window-foldout");
@@ -900,7 +904,7 @@ namespace UnityEngine.Rendering
                 field.labelElement.AddToClassList("debug-window-search-filter-target");
                 field.AddToClassList(UIElements.BaseField<int>.alignedFieldUssClassName);
 
-                HackPopupHoverColor(field, m_Context);
+                HackPopupHoverColor(field, buildContext);
 
                 field.RegisterCallback<ChangeEvent<string>>(evt =>
                 {
@@ -1015,6 +1019,7 @@ namespace UnityEngine.Rendering
 
                     setter(validValue);
                     onValueChanged?.Invoke(this, validValue);
+                    onFieldValueChanged?.Invoke();
 
                     if (newCurrentIndex > -1)
                         currentIndex = newCurrentIndex;
@@ -1044,7 +1049,7 @@ namespace UnityEngine.Rendering
 
                 field.AddToClassList("debug-window-objectpopupfield");
                 field.labelElement.AddToClassList("debug-window-search-filter-target");
-                HackPopupHoverColor(field, m_Context);
+                HackPopupHoverColor(field, buildContext);
 
                 field.RegisterCallback<ChangeEvent<UnityEngine.Object>>(evt =>
                 {
@@ -1172,7 +1177,7 @@ namespace UnityEngine.Rendering
 
                 var label = new Label(displayName)
                 {
-                    style = { width = ValueTuple.GetLabelWidth(m_Context) }
+                    style = { width = ValueTuple.GetLabelWidth(buildContext) }
                 };
                 label.AddToClassList("debug-window-search-filter-target");
                 valueContainer.Add(label);
@@ -1192,7 +1197,7 @@ namespace UnityEngine.Rendering
                     setIndex = setIndex,
                 };
                 childWidgets.Add(enumField);
-                valueContainer.Add(enumField.ToVisualElement(m_Context));
+                valueContainer.Add(enumField.ToVisualElement(buildContext));
 
                 foreach (var value in historyIndexGetter)
                 {
@@ -1207,7 +1212,7 @@ namespace UnityEngine.Rendering
                     };
                     childWidgets.Add(historyEnumField);
 
-                    var field = historyEnumField.ToVisualElement(m_Context);
+                    var field = historyEnumField.ToVisualElement(buildContext);
                     field.SetEnabled(false);
                     valueContainer.Add(field);
                 }
@@ -1254,7 +1259,7 @@ namespace UnityEngine.Rendering
                 var maskField = new UIElements.MaskField(displayName, enumNameStrings, 0);
                 maskField.AddToClassList("debug-window-bitfield");
                 maskField.labelElement.AddToClassList("debug-window-search-filter-target");
-                HackPopupHoverColor(maskField, m_Context);
+                HackPopupHoverColor(maskField, buildContext);
 
                 maskField.RegisterCallback<ChangeEvent<int>>(evt =>
                 {
@@ -1380,7 +1385,7 @@ namespace UnityEngine.Rendering
             {
                 UIElements.BaseField<Color> field = null;
 #if UNITY_EDITOR
-                if (m_Context == DebugUI.Context.Editor && showPicker)
+                if (buildContext == DebugUI.Context.Editor && showPicker)
                 {
                     field = new UnityEditor.UIElements.ColorField()
                     {
@@ -1496,7 +1501,7 @@ namespace UnityEngine.Rendering
             protected override VisualElement Create()
             {
                 UIElements.BaseField<T> vectorField;
-                if (m_Context.IsAnyRuntimeContext())
+                if (buildContext.IsAnyRuntimeContext())
                 {
                     vectorField = CreateRuntimeVectorField();
                 }
@@ -1787,7 +1792,7 @@ namespace UnityEngine.Rendering
             {
                 UIElements.BaseField<UnityEngine.Object> field = null;
 #if UNITY_EDITOR
-                if (m_Context == DebugUI.Context.Editor)
+                if (buildContext == DebugUI.Context.Editor)
                 {
                     field = new UnityEditor.UIElements.ObjectField()
                     {
@@ -1830,10 +1835,7 @@ namespace UnityEngine.Rendering
             /// <inheritdoc/>
             protected override VisualElement Create()
             {
-                // Capture the context locally: m_Context is mutated each time ToVisualElement is called,
-                // so if the same widget is rendered into multiple panels (e.g. editor window + runtime overlay),
-                // it would otherwise reflect whichever panel was created last by the time Sync ticks.
-                var context = m_Context;
+                var context = buildContext; // Copy to local in order to remember build-time context (captured by lambda below)
 
                 var container = new UIElements.Foldout { text = displayName };
                 container.AddToClassList("debug-window-objectlistfield");

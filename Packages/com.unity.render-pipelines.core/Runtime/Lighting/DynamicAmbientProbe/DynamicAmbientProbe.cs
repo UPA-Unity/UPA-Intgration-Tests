@@ -27,7 +27,9 @@ namespace UnityEngine.Rendering
         private const int k_ProjectPass = 0;
         private const int k_PackPass = 1;
         private const int k_PackedFloat4Count = 7;
-        private const int k_ConvolutionOutputFloat4Count = 2 * k_PackedFloat4Count;
+        // Row 0 carries the intensity multiplier for the GPU buffer, row 1 is unscaled for the CPU probe.
+        private const int k_PackedRowCount = 2;
+        private const int k_ConvolutionOutputFloat4Count = k_PackedRowCount * k_PackedFloat4Count;
 
         private sealed class PendingReadback
         {
@@ -78,7 +80,7 @@ namespace UnityEngine.Rendering
             };
             _projectedAtlas.Create();
 
-            _packedTarget = new RenderTexture(k_PackedFloat4Count, 2, 0, targetFormat)
+            _packedTarget = new RenderTexture(k_PackedFloat4Count, k_PackedRowCount, 0, targetFormat)
             {
                 name = "DynamicAmbientProbePacked",
                 hideFlags = HideFlags.HideAndDontSave,
@@ -199,7 +201,7 @@ namespace UnityEngine.Rendering
         }
 
         // Same signed constants as kSHBasisCoef in SphericalHarmonics.hlsl.
-        static float SHBasis(int coefficient, Vector3 d)
+        static float SHBasis(int coefficient, Vector3 direction)
         {
             const float basis0 = 0.28209479177387814347f;
             const float basis1 = 0.48860251190291992159f;
@@ -209,14 +211,14 @@ namespace UnityEngine.Rendering
             return coefficient switch
             {
                 0 => basis0,
-                1 => -basis1 * d.y,
-                2 => basis1 * d.z,
-                3 => -basis1 * d.x,
-                4 => basis2 * d.x * d.y,
-                5 => -basis2 * d.y * d.z,
-                6 => basis3 * (3.0f * d.z * d.z - 1.0f),
-                7 => -basis2 * d.x * d.z,
-                _ => basis4 * (d.x * d.x - d.y * d.y),
+                1 => -basis1 * direction.y,
+                2 => basis1 * direction.z,
+                3 => -basis1 * direction.x,
+                4 => basis2 * direction.x * direction.y,
+                5 => -basis2 * direction.y * direction.z,
+                6 => basis3 * (3.0f * direction.z * direction.z - 1.0f),
+                7 => -basis2 * direction.x * direction.z,
+                _ => basis4 * (direction.x * direction.x - direction.y * direction.y),
             };
         }
 

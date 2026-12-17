@@ -11,7 +11,6 @@ using UnityEngine.Assertions;
 using UnityEngine.PathTracing.Core;
 using UnityEngine.PathTracing.Lightmapping;
 using UnityEngine.Rendering.UnifiedRayTracing;
-using Unity.Collections.LowLevel.Unsafe;
 using System.Runtime.InteropServices;
 using UnityEditor.PathTracing.Debugging;
 
@@ -142,6 +141,18 @@ namespace UnityEditor.PathTracing.LightBakerBridge
         private static bool SaveArrayToFile<T>(string filename, int count, T[] array)
             where T : unmanaged
         {
+            return SaveArrayToFile(filename, count, new ReadOnlySpan<T>(array));
+        }
+
+        private static bool SaveArrayToFile<T>(string filename, NativeArray<T> array)
+            where T : unmanaged
+        {
+            return SaveArrayToFile(filename, array.Length, array.AsReadOnlySpan());
+        }
+
+        private static bool SaveArrayToFile<T>(string filename, int count, ReadOnlySpan<T> array)
+            where T : unmanaged
+        {
             // Create output directory if it doesn't exist already.
             Debug.Assert(filename is not null, "Filename is null");
             string path = Path.GetDirectoryName(filename);
@@ -150,25 +161,9 @@ namespace UnityEditor.PathTracing.LightBakerBridge
             if (info.Exists == false)
                 return false;
 
-            // Prepare output buffer.
-            int numElementBytes = array.Length * UnsafeUtility.SizeOf<T>();
-            byte[] bytes = new byte[sizeof(Int64) + numElementBytes]; // + sizeof(Int64) for the count.
-
-            // Write the number of elements to file as Int64.
-            Int64 arraySize = count;
-            byte[] countBytes = BitConverter.GetBytes(arraySize);
-            Buffer.BlockCopy(countBytes, 0, bytes, 0, countBytes.Length);
-
-            // Write contents of array to file. This is safe because of the unmanaged constraint on T.
-            unsafe
-            {
-                fixed (T* arrayPtr = array)
-                fixed (byte* bytesPtr = bytes)
-                {
-                    UnsafeUtility.MemCpy(bytesPtr + sizeof(Int64), arrayPtr, numElementBytes);
-                }
-            }
-            File.WriteAllBytes(filename, bytes);
+            using var file = new FileStream(filename, FileMode.Create, FileAccess.Write, FileShare.None);
+            file.Write(BitConverter.GetBytes((Int64)count));
+            file.Write(MemoryMarshal.AsBytes(array));
             return true;
         }
 
@@ -790,10 +785,9 @@ namespace UnityEditor.PathTracing.LightBakerBridge
             UVFallbackBuffer uvFallbackBuffer,
             IntegrationSettings integrationSettings,
             LightmapBakeSettings lightmapBakeSettings,
-            bool doDirectionality,
+            LightmapIntegratorOutputs additionalOutputs,
             BakeProgressState progressState,
             LightmapIntegrationHelpers.GPUSync gpuSync,
-            LightmapWriter lightmapWriter,
             bool debugDispatches)
         {
             Debug.Assert(!lightmappingContext.ExpandedBufferNeedsUpdating(lightmapBakeSettings.ExpandedBufferSize), "The integration data must be allocated at this point.");
@@ -824,7 +818,7 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                 bool isInstanceStart = (bakeState.SampleIndex == 0);
                 if (isInstanceStart)
                 {
-                    bool isPathTracingPass = integratedOutputType == IntegratedOutputType.Indirect || integratedOutputType == IntegratedOutputType.DirectionalityIndirect;
+                    bool isPathTracingPass = integratedOutputType == IntegratedOutputType.Indirect || integratedOutputType == IntegratedOutputType.DirectionalityIndirect || integratedOutputType == IntegratedOutputType.AO || integratedOutputType == IntegratedOutputType.Validity;
                     currentLodInstances = PrepareLodInstances(cmd, lightmappingContext.World, bakeInstance, lodInstances, lodgroupToContributorInstances, isPathTracingPass);
                 }
 
@@ -840,7 +834,7 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                     lightmappingContext,
                     uvAS,
                     uvFallbackBuffer,
-                    doDirectionality,
+                    additionalOutputs,
                     out uint chunkSize,
                     out isInstanceDone);
 
@@ -868,9 +862,12 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                 // Chip-off work steps based on the chunk done so far
                 ulong completedWorkSteps =
                     CalculateIntegratedLightmapWorkSteps(passSamplesPerTexel, chunkSize, integratedOutputType, lightmapBakeSettings.BounceCount, integrationSettings.MaxDispatchesPerFlush);
-                gpuSync.RequestAsyncReadback(cmd, _ => progressState.IncrementCompletedWorkSteps(completedWorkSteps));
+                if (additionalOutputs.HasFlag(LightmapIntegratorOutputs.AO))
+                    completedWorkSteps += CalculateIntegratedLightmapWorkSteps(passSamplesPerTexel, chunkSize, IntegratedOutputType.AO, lightmapBakeSettings.BounceCount, integrationSettings.MaxDispatchesPerFlush);
+                if (additionalOutputs.HasFlag(LightmapIntegratorOutputs.Validity))
+                    completedWorkSteps += CalculateIntegratedLightmapWorkSteps(passSamplesPerTexel, chunkSize, IntegratedOutputType.Validity, lightmapBakeSettings.BounceCount, integrationSettings.MaxDispatchesPerFlush);
+                gpuSync.RequestAsyncReadback(cmd, () => progressState.IncrementCompletedWorkSteps(completedWorkSteps));
                 gpuSync.InvokeCompletedReadbackCallbacks();
-                lightmapWriter.StartEncodingIfReadbackDone();
 
                 if (!debugDispatches)
                     continue;
@@ -906,7 +903,6 @@ namespace UnityEditor.PathTracing.LightBakerBridge
             using var lightmappingContext = new LightmappingContext();
 
             bool debugDispatches = integrationSettings.DebugDispatches;
-            bool doDirectionality = AnyLightmapRequestHasOutput(lightmapRequestData.requests, LightmapRequestOutputType.DirectionalityDirect) || AnyLightmapRequestHasOutput(lightmapRequestData.requests, LightmapRequestOutputType.DirectionalityIndirect);
 
             // Find the max index and vertex count in any mesh, so we can pre-allocate various buffers based on it.
             uint maxIndexCount = 1;
@@ -935,8 +931,6 @@ namespace UnityEditor.PathTracing.LightBakerBridge
             lightmappingContext.IntegratorContext.LightmapDirectIntegrator.SetTerrainKeyword(cmd, hasTerrains);
             lightmappingContext.IntegratorContext.LightmapDirectBRDFIntegrator.SetTerrainKeyword(cmd, hasTerrains);
             lightmappingContext.IntegratorContext.LightmapIndirectIntegrator.SetTerrainKeyword(cmd, hasTerrains);
-            lightmappingContext.IntegratorContext.LightmapAOIntegrator.SetTerrainKeyword(cmd, hasTerrains);
-            lightmappingContext.IntegratorContext.LightmapValidityIntegrator.SetTerrainKeyword(cmd, hasTerrains);
             lightmappingContext.IntegratorContext.LightmapShadowMaskIntegrator.SetTerrainKeyword(cmd, hasTerrains);
             lightmappingContext.IntegratorContext.GBufferDebugShader.SetTerrainKeyword(cmd, hasTerrains);
             Util.SetTerrainRayMarchingKeyword(cmd, lightmappingContext.IntegratorContext.GBufferShader, hasTerrains);
@@ -979,6 +973,11 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                 using var lightmapWriter = new LightmapWriter();
 
                 Dictionary<IntegratedOutputType, RequestedSubOutput> integratedRequestOutputs = GetRequestedIntegratedOutputTypes(request);
+                integratedRequestOutputs.TryGetValue(IntegratedOutputType.Direct, out RequestedSubOutput directOutputs);
+                integratedRequestOutputs.TryGetValue(IntegratedOutputType.DirectBRDF, out RequestedSubOutput directBRDFOutputs);
+                bool combineDirect = directOutputs.HasFlag(RequestedSubOutput.PrimaryTexture) && directBRDFOutputs.HasFlag(RequestedSubOutput.PrimaryTexture);
+                bool combineDirectionality = directOutputs.HasFlag(RequestedSubOutput.DirectionalityTexture) && directBRDFOutputs.HasFlag(RequestedSubOutput.DirectionalityTexture);
+                LightmapIntegratorOutputs additionalIndirectOutputs = GetAdditionalIndirectOutputs(request, integratedRequestOutputs);
                 bool needsNormalsForDirectionality = request.outputTypeMask.HasFlag(LightmapRequestOutputType.DirectionalityIndirect) || request.outputTypeMask.HasFlag(LightmapRequestOutputType.DirectionalityDirect);
                 bool writeNormals = request.outputTypeMask.HasFlag(LightmapRequestOutputType.Normal);
 
@@ -1011,6 +1010,9 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                     if ((accumulatedOutput.width != resolution) || (accumulatedOutput.height != resolution))
                         if (!lightmappingContext.SetOutputResolution(resolution, resolution))
                             return Result.InitializeFailure;
+
+                    if (!lightmappingContext.InitializeAdditionalIndirectOutputs(additionalIndirectOutputs))
+                        return Result.InitializeFailure;
 
                     // Bake normals output
                     RenderTexture normalBuffer = null;
@@ -1206,18 +1208,14 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                             chartIndexOffset += vertexToChartId.ChartCount;
                         }
 
-                        // Readback texture
-                        Vector4[] pixels = null;
-                        cmd.RequestAsyncReadback(lightmappingContext.AccumulatedOutput, 0, request => pixels = request.GetData<Vector4>().ToArray());
-                        cmd.WaitAllAsyncReadbackRequests();
+                        if (!lightmapWriter.ReadPixels(cmd, lightmappingContext.AccumulatedOutput, out NativeArray<Vector4> pixels))
+                            return Result.WriteToDiskFailure;
 
-                        GraphicsHelpers.Flush(cmd);
-
-                        // Write it to disk
-                        int[] chartIndices = new int[pixels.Length];
+                        using var chartIndices = new NativeArray<int>(pixels.Length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+                        Span<int> chartIndexSpan = chartIndices.AsSpan();
                         for (int i = 0; i < pixels.Length; i++)
-                            chartIndices[i] = (int)pixels[i].x;
-                        if (!SaveArrayToFile(request.outputFolderPath + $"/chartIndex{lightmapIndex}.int", chartIndices.Length, chartIndices))
+                            chartIndexSpan[i] = (int)pixels[i].x;
+                        if (!SaveArrayToFile(request.outputFolderPath + $"/chartIndex{lightmapIndex}.int", chartIndices))
                             return Result.WriteToDiskFailure;
 
                         ulong workSteps = CalculateNonIntegratedLightmapWorkSteps((uint)lightmapSize);
@@ -1266,15 +1264,25 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                         progressState.IncrementCompletedWorkSteps(workSteps);
                     }
 
+                    RenderTexture heldDirect = null;
+                    RenderTexture heldDirectionality = null;
+
                     // Bake all the integrator components requests
                     foreach (var integratedRequestOutputType in integratedRequestOutputs)
                     {
                         if (progressState.WasCancelled())
                             return Result.Cancelled;
 
+                        IntegratedOutputType integratedOutputType = integratedRequestOutputType.Key;
+                        if ((integratedOutputType == IntegratedOutputType.AO && additionalIndirectOutputs.HasFlag(LightmapIntegratorOutputs.AO)) ||
+                            (integratedOutputType == IntegratedOutputType.Validity && additionalIndirectOutputs.HasFlag(LightmapIntegratorOutputs.Validity)))
+                            continue;
+
                         lightmappingContext.ClearOutputs();
 
-                        IntegratedOutputType integratedOutputType = integratedRequestOutputType.Key;
+                        LightmapIntegratorOutputs additionalOutputs = integratedOutputType == IntegratedOutputType.Indirect ? additionalIndirectOutputs : LightmapIntegratorOutputs.None;
+                        if (integratedRequestOutputType.Value.HasFlag(RequestedSubOutput.DirectionalityTexture))
+                            additionalOutputs |= LightmapIntegratorOutputs.Directionality;
                         if (lightmapBakeSettings.GetSampleCount(integratedOutputType) > 0)
                         {
                             foreach (var bakeInstance in currentLightmapDesc.BakeInstances)
@@ -1294,10 +1302,9 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                                     uvFallbackBuffer,
                                     integrationSettings,
                                     lightmapBakeSettings,
-                                    doDirectionality,
+                                    additionalOutputs,
                                     progressState,
                                     gpuSync,
-                                    lightmapWriter,
                                     debugDispatches
                                 );
 
@@ -1335,7 +1342,7 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                         switch (integratedOutputType)
                         {
                             case IntegratedOutputType.AO:
-                                lightmappingContext.IntegratorContext.LightmapAOIntegrator.Normalize(cmd, accumulatedOutput);
+                                lightmappingContext.IntegratorContext.LightmapIndirectIntegrator.NormalizeAO(cmd, accumulatedOutput);
                                 break;
                             case IntegratedOutputType.Direct:
                                 lightmappingContext.IntegratorContext.LightmapDirectIntegrator.Normalize(cmd, accumulatedOutput);
@@ -1345,9 +1352,13 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                                 break;
                             case IntegratedOutputType.Indirect:
                                 lightmappingContext.IntegratorContext.LightmapIndirectIntegrator.Normalize(cmd, accumulatedOutput);
+                                if (additionalOutputs.HasFlag(LightmapIntegratorOutputs.AO))
+                                    lightmappingContext.IntegratorContext.LightmapIndirectIntegrator.NormalizeAO(cmd, lightmappingContext.AccumulatedAOOutput);
+                                if (additionalOutputs.HasFlag(LightmapIntegratorOutputs.Validity))
+                                    lightmappingContext.IntegratorContext.LightmapIndirectIntegrator.NormalizeValidity(cmd, lightmappingContext.AccumulatedValidityOutput);
                                 break;
                             case IntegratedOutputType.Validity:
-                                lightmappingContext.IntegratorContext.LightmapValidityIntegrator.Normalize(cmd, accumulatedOutput);
+                                lightmappingContext.IntegratorContext.LightmapIndirectIntegrator.NormalizeValidity(cmd, accumulatedOutput);
                                 break;
                             case IntegratedOutputType.ShadowMask:
                                 lightmappingContext.IntegratorContext.LightmapShadowMaskIntegrator.Normalize(cmd, accumulatedOutput, lightmappingContext.AccumulatedDirectionalOutput);
@@ -1364,14 +1375,51 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                             //LightmapIntegrationHelpers.WriteRenderTexture(cmd, $"Temp/lm{lightmapIndex}_type{lightmapType}_final.r2dr", lightmappingContext.AccumulatedOutput, lightmappingContext.AccumulatedOutput.width, lightmappingContext.AccumulatedOutput.height);
                         }
 
+                        var computeHelpers = lightmapResourceLib.ComputeHelpers;
+
                         bool outputPrimaryTexture = integratedRequestOutputType.Value.HasFlag(RequestedSubOutput.PrimaryTexture);
                         // We explicitly take into account whether to write for directionality, no directionality or for both.
                         if (outputPrimaryTexture)
-                        if (lightmapWriter.Write(cmd, accumulatedOutput, integratedOutputType, lightmapIndex, request.outputFolderPath) == false)
+                        {
+                            if (combineDirect && integratedOutputType == IntegratedOutputType.Direct)
+                            {
+                                heldDirect = CopyToTemporary(cmd, computeHelpers, accumulatedOutput);
+                            }
+                            else if (combineDirect && integratedOutputType == IntegratedOutputType.DirectBRDF)
+                            {
+                                computeHelpers.CopyTextureAdditive(cmd, heldDirect, accumulatedOutput, accumulatedOutput.width, accumulatedOutput.height);
+                                computeHelpers.MaskAlphaChannel(cmd, accumulatedOutput, accumulatedOutput.width, accumulatedOutput.height);
+                                if (!lightmapWriter.Write(cmd, accumulatedOutput, IntegratedOutputType.Direct, lightmapIndex, request.outputFolderPath))
+                                    return Result.WriteToDiskFailure;
+                            }
+                            else if (!lightmapWriter.Write(cmd, accumulatedOutput, integratedOutputType, lightmapIndex, request.outputFolderPath))
+                                return Result.WriteToDiskFailure;
+                        }
+
+                        if (additionalOutputs.HasFlag(LightmapIntegratorOutputs.AO) &&
+                            lightmapWriter.Write(cmd, lightmappingContext.AccumulatedAOOutput, IntegratedOutputType.AO, lightmapIndex, request.outputFolderPath) == false)
+                            return Result.WriteToDiskFailure;
+                        if (additionalOutputs.HasFlag(LightmapIntegratorOutputs.Validity) &&
+                            lightmapWriter.Write(cmd, lightmappingContext.AccumulatedValidityOutput, IntegratedOutputType.Validity, lightmapIndex, request.outputFolderPath) == false)
                             return Result.WriteToDiskFailure;
 
                         if (!integratedRequestOutputType.Value.HasFlag(RequestedSubOutput.DirectionalityTexture))
                             continue;
+
+                        RenderTexture directionalOutput = lightmappingContext.AccumulatedDirectionalOutput;
+                        if (combineDirectionality && integratedOutputType == IntegratedOutputType.Direct)
+                        {
+                            heldDirectionality = CopyToTemporary(cmd, computeHelpers, directionalOutput);
+                            continue;
+                        }
+                        if (combineDirectionality && integratedOutputType == IntegratedOutputType.DirectBRDF)
+                        {
+                            computeHelpers.CopyTextureAdditive(cmd, heldDirectionality, directionalOutput, directionalOutput.width, directionalOutput.height);
+                            lightmappingContext.IntegratorContext.LightmapDirectIntegrator.NormalizeDirectional(cmd, directionalOutput, directionalOutput, normalBuffer);
+                            if (!lightmapWriter.Write(cmd, directionalOutput, IntegratedOutputType.DirectionalityDirect, lightmapIndex, request.outputFolderPath))
+                                return Result.WriteToDiskFailure;
+                            continue;
+                        }
 
                         // Write 'direct/indirect directionality' if requested - it is baked in the same pass as 'direct/indirect'.
                         IntegratedOutputType directionalityLightmapType = IntegratedOutputType.DirectionalityDirect;
@@ -1386,65 +1434,10 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                             return Result.WriteToDiskFailure;
                     }
 
-                    // Combine contribution from direct BRDF integrator and main direct integrator.
-                    bool combineDirect = integratedRequestOutputs.ContainsKey(IntegratedOutputType.Direct) &&
-                                         integratedRequestOutputs.ContainsKey(IntegratedOutputType.DirectBRDF);
-
-                    // First combine primary textures.
-                    if (combineDirect &&
-                        integratedRequestOutputs[IntegratedOutputType.Direct].HasFlag(RequestedSubOutput.PrimaryTexture) &&
-                        integratedRequestOutputs[IntegratedOutputType.DirectBRDF].HasFlag(RequestedSubOutput.PrimaryTexture))
-                    {
-                        if (!lightmapWriter.WaitForPendingWrite())
-                            return Result.WriteToDiskFailure;
-
-                        // Read direct irradiance textures, make a UAV from main direct irradiance texture.
-                        Texture2D direct = LightmapIntegrationHelpers.ReadLightmap(IntegratedOutputType.Direct, lightmapIndex, request.outputFolderPath);
-                        Texture2D directBRDF = LightmapIntegrationHelpers.ReadLightmap(IntegratedOutputType.DirectBRDF, lightmapIndex, request.outputFolderPath);
-
-                        RenderTexture tempDirectRT = RenderTexture.GetTemporary(new RenderTextureDescriptor(direct.width, direct.height, direct.graphicsFormat, 0) { enableRandomWrite = true });
-                        cmd.SetRenderTarget(tempDirectRT);
-                        cmd.ClearRenderTarget(true, true, Color.clear);
-                        lightmapResourceLib.ComputeHelpers.CopyTextureAdditive(cmd, direct, tempDirectRT, direct.width, direct.height);
-
-                        // Combine main direct irradiance texture with direct brdf irradiance texture, write out the result.
-                        lightmapResourceLib.ComputeHelpers.CopyTextureAdditive(cmd, directBRDF, tempDirectRT, direct.width, direct.height);
-                        lightmapResourceLib.ComputeHelpers.MaskAlphaChannel(cmd, tempDirectRT, direct.width, direct.height);
-                        bool combinedDirectWritten = lightmapWriter.Write(cmd, tempDirectRT, IntegratedOutputType.Direct, lightmapIndex, request.outputFolderPath);
-                        RenderTexture.ReleaseTemporary(tempDirectRT);
-                        CoreUtils.Destroy(direct);
-                        CoreUtils.Destroy(directBRDF);
-                        if (!combinedDirectWritten)
-                            return Result.WriteToDiskFailure;
-                    }
-
-                    // Then combine directionality textures.
-                    if (combineDirect &&
-                        integratedRequestOutputs[IntegratedOutputType.Direct].HasFlag(RequestedSubOutput.DirectionalityTexture) &&
-                        integratedRequestOutputs[IntegratedOutputType.DirectBRDF].HasFlag(RequestedSubOutput.DirectionalityTexture))
-                    {
-                        if (!lightmapWriter.WaitForPendingWrite())
-                            return Result.WriteToDiskFailure;
-
-                        // Read direct directionality textures, make a UAV from main direct directionality texture. These are not yet normalized.
-                        Texture2D directionality = LightmapIntegrationHelpers.ReadLightmap(IntegratedOutputType.DirectionalityDirect, lightmapIndex, request.outputFolderPath);
-                        Texture2D directionalityBRDF = LightmapIntegrationHelpers.ReadLightmap(IntegratedOutputType.DirectionalityDirectBRDF, lightmapIndex, request.outputFolderPath);
-
-                        RenderTexture tempDirectionalRT = RenderTexture.GetTemporary(new RenderTextureDescriptor(directionality.width, directionality.height, directionality.graphicsFormat, 0) { enableRandomWrite = true });
-                        cmd.SetRenderTarget(tempDirectionalRT);
-                        cmd.ClearRenderTarget(true, true, Color.clear);
-                        lightmapResourceLib.ComputeHelpers.CopyTextureAdditive(cmd, directionality, tempDirectionalRT, directionality.width, directionality.height);
-
-                        // Combine with direct BRDF directionality texture, normalize and write out the result.
-                        lightmapResourceLib.ComputeHelpers.CopyTextureAdditive(cmd, directionalityBRDF, tempDirectionalRT, directionality.width, directionality.height);
-                        lightmappingContext.IntegratorContext.LightmapDirectIntegrator.NormalizeDirectional(cmd, tempDirectionalRT, tempDirectionalRT, normalBuffer);
-                        bool combinedDirectionalityWritten = lightmapWriter.Write(cmd, tempDirectionalRT, IntegratedOutputType.DirectionalityDirect, lightmapIndex, request.outputFolderPath);
-                        RenderTexture.ReleaseTemporary(tempDirectionalRT);
-                        CoreUtils.Destroy(directionality);
-                        CoreUtils.Destroy(directionalityBRDF);
-                        if (!combinedDirectionalityWritten)
-                            return Result.WriteToDiskFailure;
-                    }
+                    if (heldDirect != null)
+                        RenderTexture.ReleaseTemporary(heldDirect);
+                    if (heldDirectionality != null)
+                        RenderTexture.ReleaseTemporary(heldDirectionality);
 
                     // Get rid of the normal output
                     if (normalBuffer is not null)
@@ -1452,36 +1445,45 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                     CoreUtils.Destroy(normalBuffer);
 
                     // Write black outputs for the lightmap components we didn't bake. LightBaker does this too.
-                    Texture2D blackOutput = new Texture2D(resolution, resolution, TextureFormat.RGBAFloat, false);
-                    blackOutput.name = "BlackOutput";
-                    blackOutput.hideFlags = HideFlags.HideAndDontSave;
-                    blackOutput.SetPixels(new Color[resolution * resolution]);
-                    blackOutput.Apply();
-                    byte[] compressedBlack = blackOutput.EncodeToR2D();
-                    try
-                    {
-                        // Environment is part of indirect irradiance.
-                        if (request.outputTypeMask.HasFlag(LightmapRequestOutputType.IrradianceEnvironment))
-                            File.WriteAllBytes(request.outputFolderPath + $"/irradianceEnvironment{lightmapIndex}.r2d", compressedBlack);
-
-                        // occupiedTexels is needed for analytics, don't fail the bake if we cannot write it.
-                        UInt64 occupiedTexels = (UInt64)lightmapRequestData.atlassing.m_EstimatedTexelCount;
-                        if (request.outputTypeMask.HasFlag(LightmapRequestOutputType.Occupancy))
-                            File.WriteAllBytes(request.outputFolderPath + $"/occupiedTexels{lightmapIndex}.UInt64", BitConverter.GetBytes(occupiedTexels));
-                    }
-                    catch (Exception e)
-                    {
-                        CoreUtils.Destroy(blackOutput);
-                        Debug.Assert(false, e.Message);
+                    // Environment is part of indirect irradiance.
+                    if (request.outputTypeMask.HasFlag(LightmapRequestOutputType.IrradianceEnvironment) &&
+                        !lightmapWriter.WriteBlack(resolution, resolution, "irradianceEnvironment", lightmapIndex, request.outputFolderPath))
                         return Result.WriteToDiskFailure;
+
+                    // occupiedTexels is needed for analytics, don't fail the bake if we cannot write it.
+                    if (request.outputTypeMask.HasFlag(LightmapRequestOutputType.Occupancy))
+                    {
+                        UInt64 occupiedTexels = (UInt64)lightmapRequestData.atlassing.m_EstimatedTexelCount;
+                        try
+                        {
+                            File.WriteAllBytes(request.outputFolderPath + $"/occupiedTexels{lightmapIndex}.UInt64", BitConverter.GetBytes(occupiedTexels));
+                        }
+                        catch (Exception e)
+                        {
+                            Debug.Assert(false, e.Message);
+                            return Result.WriteToDiskFailure;
+                        }
                     }
-                    CoreUtils.Destroy(blackOutput);
                 }
 
                 if (!lightmapWriter.WaitForPendingWrite())
                     return Result.WriteToDiskFailure;
             }
             return Result.Success;
+        }
+
+        // AO and validity trace the same first ray as indirect, so bake them in the indirect pass to save rays.
+        // This needs extra expanded buffers and lightmap textures, so low memory baking profiles bake them in separate passes instead.
+        private static LightmapIntegratorOutputs GetAdditionalIndirectOutputs(in LightmapRequest request, Dictionary<IntegratedOutputType, RequestedSubOutput> integratedRequestOutputs)
+        {
+            LightmapIntegratorOutputs outputs = LightmapIntegratorOutputs.None;
+            if (request.tilingMode >= TilingMode.Sixtyfourth || !integratedRequestOutputs.ContainsKey(IntegratedOutputType.Indirect))
+                return outputs;
+            if (integratedRequestOutputs.ContainsKey(IntegratedOutputType.AO))
+                outputs |= LightmapIntegratorOutputs.AO;
+            if (integratedRequestOutputs.ContainsKey(IntegratedOutputType.Validity))
+                outputs |= LightmapIntegratorOutputs.Validity;
+            return outputs;
         }
 
         private static Dictionary<IntegratedOutputType, RequestedSubOutput> GetRequestedIntegratedOutputTypes(in LightmapRequest request)
@@ -1762,6 +1764,15 @@ namespace UnityEditor.PathTracing.LightBakerBridge
             deviceContext.DestroyBuffer(perProbeLightIndicesBuffer);
 
             return true;
+        }
+
+        private static RenderTexture CopyToTemporary(CommandBuffer cmd, LightmapIntegrationHelpers.ComputeHelpers computeHelpers, RenderTexture source)
+        {
+            RenderTexture copy = RenderTexture.GetTemporary(new RenderTextureDescriptor(source.width, source.height, source.graphicsFormat, 0) { enableRandomWrite = true });
+            cmd.SetRenderTarget(copy);
+            cmd.ClearRenderTarget(true, true, Color.clear);
+            computeHelpers.CopyTextureAdditive(cmd, source, copy, source.width, source.height);
+            return copy;
         }
     }
 }

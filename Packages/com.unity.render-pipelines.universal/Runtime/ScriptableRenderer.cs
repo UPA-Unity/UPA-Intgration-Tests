@@ -445,6 +445,16 @@ namespace UnityEngine.Rendering.Universal
             get => m_RendererFeatures;
         }
 
+        internal bool HasActiveRendererFeature<T>() where T : ScriptableRendererFeature
+        {
+            foreach (var feature in m_RendererFeatures)
+            {
+                if (feature is T && feature.isActive)
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// Returns a list of render passes scheduled to be executed by this renderer.
         /// </summary>

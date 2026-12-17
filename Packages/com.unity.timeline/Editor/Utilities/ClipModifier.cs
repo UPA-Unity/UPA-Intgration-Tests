@@ -135,6 +135,8 @@ namespace UnityEditor.Timeline
                 // Sort produced by cloning clips on top of each other is unpredictable (it varies between mono runtimes)
                 clip.GetParentTrack().SortClips();
 
+                TimelineUndo.PushUndo(clip.GetParentTrack(), TimelineL10n.Translate("Split Clip"));
+
                 result = true;
             }
 

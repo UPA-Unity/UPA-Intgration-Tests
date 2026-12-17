@@ -1,0 +1,20 @@
+{
+    "name": "Unity.RenderPipelines.Universal.ProbeVolume2.Runtime",
+    "rootNamespace": "",
+    "references": [
+        "Unity.RenderPipelines.Core.ProbeVolume2.Runtime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "ADAPTIVE_PROBE_VOLUMES_V2"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

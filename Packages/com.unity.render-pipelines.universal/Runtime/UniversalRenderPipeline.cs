@@ -345,11 +345,14 @@ namespace UnityEngine.Rendering.Universal
         // Therefore they are marked with [NoAutoStaticsCleanup] to mute analyzer warnings about them.
         [NoAutoStaticsCleanup] internal static RenderGraph s_RenderGraph;
         [NoAutoStaticsCleanup] internal static RTHandleResourcePool s_RTHandlePool;
+        [NoAutoStaticsCleanup] internal static Internal.ForwardLights.ClusterBuffers s_ClusterBuffers;
 #if DYNAMIC_AMBIENT_PROBE
 
         internal static UniversalEnvironmentProbeSystem s_EnvironmentProbeSystem;
+        [NoAutoStaticsCleanup] static int s_EnvironmentProbesUpdatedFrame = -1;
+        [NoAutoStaticsCleanup] static GGXCubemapConvolution s_ReflectionFilter;
+        [NoAutoStaticsCleanup] static GGXReflectionProbeConvolver s_ReflectionProbeConvolver;
 #endif
-        static GraphicsBuffer s_RenderSettingsAmbientProbeBuffer;
 
 #if UNITY_EDITOR
         // Time.frameCount does not advance while an edit mode view repaints, so pooled resources would never age.
@@ -460,11 +463,14 @@ namespace UnityEngine.Rendering.Universal
 #if DYNAMIC_AMBIENT_PROBE
 
             var ambientProbeResources = GraphicsSettings.GetRenderPipelineSettings<DynamicAmbientProbeResources>();
+            var reflectionConvolutionResources = GraphicsSettings.GetRenderPipelineSettings<GGXCubemapConvolutionResources>();
             Debug.Assert(ambientProbeResources != null);
-            s_EnvironmentProbeSystem = new UniversalEnvironmentProbeSystem(ambientProbeResources);
+            Debug.Assert(reflectionConvolutionResources != null);
+            s_ReflectionFilter = UniversalEnvironmentProbeSystem.CreateReflectionFilter(reflectionConvolutionResources);
+            s_EnvironmentProbeSystem = new UniversalEnvironmentProbeSystem(ambientProbeResources, s_ReflectionFilter);
+            s_ReflectionProbeConvolver = new GGXReflectionProbeConvolver(s_ReflectionFilter);
 #endif
-            s_RenderSettingsAmbientProbeBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Constant, k_PackedAmbientProbeFloat4Count, 4 * sizeof(float));
-            s_UploadedRenderSettingsAmbientProbe = null;
+            s_ClusterBuffers = new Internal.ForwardLights.ClusterBuffers();
 
             // Initial state of the RTHandle system.
             // We initialize to screen width/height to avoid multiple realloc that can lead to inflated memory usage (as releasing of memory is delayed).
@@ -627,11 +633,16 @@ namespace UnityEngine.Rendering.Universal
             s_RTHandlePool = null;
 #if DYNAMIC_AMBIENT_PROBE
 
+            s_ReflectionProbeConvolver.Dispose();
+            s_ReflectionProbeConvolver = null;
             s_EnvironmentProbeSystem.Dispose();
             s_EnvironmentProbeSystem = null;
+            s_EnvironmentProbesUpdatedFrame = -1;
+            s_ReflectionFilter.Dispose();
+            s_ReflectionFilter = null;
 #endif
-            s_RenderSettingsAmbientProbeBuffer.Release();
-            s_RenderSettingsAmbientProbeBuffer = null;
+            s_ClusterBuffers.Dispose();
+            s_ClusterBuffers = null;
 #if UNITY_EDITOR
             SceneViewDrawMode.ResetDrawMode();
 #endif
@@ -754,23 +765,6 @@ namespace UnityEngine.Rendering.Universal
             }
         }
 
-        const int k_PackedAmbientProbeFloat4Count = 7;
-        static readonly int s_UrpAmbientProbeId = Shader.PropertyToID("urp_AmbientProbe");
-        static readonly Vector4[] s_RenderSettingsAmbientProbeUpload = new Vector4[k_PackedAmbientProbeFloat4Count];
-        static SphericalHarmonicsL2? s_UploadedRenderSettingsAmbientProbe;
-
-        static void BindRenderSettingsAmbientProbe(CommandBuffer cmd)
-        {
-            SphericalHarmonicsL2 probe = RenderSettings.ambientProbe;
-            if (s_UploadedRenderSettingsAmbientProbe != probe)
-            {
-                s_UploadedRenderSettingsAmbientProbe = probe;
-                DynamicAmbientProbe.Pack(probe, s_RenderSettingsAmbientProbeUpload);
-                s_RenderSettingsAmbientProbeBuffer.SetData(s_RenderSettingsAmbientProbeUpload);
-            }
-
-            cmd.SetGlobalConstantBuffer(s_RenderSettingsAmbientProbeBuffer, s_UrpAmbientProbeId, 0, k_PackedAmbientProbeFloat4Count * 4 * sizeof(float));
-        }
 #if DYNAMIC_AMBIENT_PROBE
 
         static bool UsesSceneEnvironment(Camera camera)
@@ -785,6 +779,13 @@ namespace UnityEngine.Rendering.Universal
                 anyCameraUsesSceneEnvironment |= UsesSceneEnvironment(cameras[i]);
             if (!anyCameraUsesSceneEnvironment)
                 return;
+
+            if (Application.isPlaying)
+            {
+                if (s_EnvironmentProbesUpdatedFrame == Time.frameCount)
+                    return;
+                s_EnvironmentProbesUpdatedFrame = Time.frameCount;
+            }
 
             var cmd = CommandBufferPool.Get("Environment Probes");
             s_EnvironmentProbeSystem.RecordUpdate(cmd);
@@ -1227,6 +1228,7 @@ namespace UnityEngine.Rendering.Universal
             }
 
             var frameData = GetRenderer(camera, additionalCameraData).frameData;
+            using var ownedFrameData = TakeFrameDataOwnership(frameData);
             var cameraData = CreateCameraData(frameData, camera, additionalCameraData);
             InitializeAdditionalCameraData(camera, additionalCameraData, true, isLastBaseCamera, cameraData);
 #if ENABLE_ADAPTIVE_PERFORMANCE
@@ -1320,15 +1322,6 @@ namespace UnityEngine.Rendering.Universal
                 {
                     GPUResidentDrawer.OnSetupAmbientProbe();
                 }
-#endif
-
-#if DYNAMIC_AMBIENT_PROBE
-                if (usesSceneEnvironment)
-                    s_EnvironmentProbeSystem.BindAmbientProbe(cmd);
-                else
-                    BindRenderSettingsAmbientProbe(cmd);
-#else
-                BindRenderSettingsAmbientProbe(cmd);
 #endif
 
                 ProbeVolumesOptions apvOptions = null;
@@ -1737,6 +1730,7 @@ namespace UnityEngine.Rendering.Universal
 #endif
 
                     ContextContainer frameData = renderer.frameData;
+                    using ContextContainer ownedFrameData = TakeFrameDataOwnership(frameData);
                     UniversalCameraData baseCameraData = CreateCameraData(frameData, baseCamera, baseCameraAdditionalData);
 
 #if ENABLE_VR && ENABLE_XR_MODULE
@@ -1819,25 +1813,26 @@ namespace UnityEngine.Rendering.Universal
                         // Camera is overlay and enabled
                         if (overlayAdditionalCameraData != null)
                         {
-                            ContextContainer overlayFrameData = GetRenderer(overlayCamera, overlayAdditionalCameraData).frameData;
-                            UniversalCameraData overlayCameraData = CreateCameraData(overlayFrameData, baseCamera, baseCameraAdditionalData);
-#if ENABLE_VR && ENABLE_XR_MODULE
-                            if (xrPass.enabled)
-                            {
-                                WarnIfOrthographicXRCamera(overlayCamera, xrPass);
-
-                                overlayCameraData.xr = xrPass;
-                                UpdateCameraData(overlayCameraData, xrPass);
-                            }
-#endif
-
-                            overlayCameraData.camera = overlayCamera;
-                            overlayCameraData.baseCamera = baseCamera;
-
                             UpdateCameraStereoMatrices(overlayAdditionalCameraData.camera, xrPass);
 
                             using (new CameraRenderingScope(context, overlayCamera))
                             {
+                                ContextContainer overlayFrameData = GetRenderer(overlayCamera, overlayAdditionalCameraData).frameData;
+                                using ContextContainer ownedOverlayFrameData = TakeFrameDataOwnership(overlayFrameData);
+                                UniversalCameraData overlayCameraData = CreateCameraData(overlayFrameData, baseCamera, baseCameraAdditionalData);
+#if ENABLE_VR && ENABLE_XR_MODULE
+                                if (xrPass.enabled)
+                                {
+                                    WarnIfOrthographicXRCamera(overlayCamera, xrPass);
+
+                                    overlayCameraData.xr = xrPass;
+                                    UpdateCameraData(overlayCameraData, xrPass);
+                                }
+#endif
+
+                                overlayCameraData.camera = overlayCamera;
+                                overlayCameraData.baseCamera = baseCamera;
+
 #if VISUAL_EFFECT_GRAPH_0_0_1_OR_NEWER
                                 //It should be called before culling to prepare material. When there isn't any VisualEffect component, this method has no effect.
                                 VFX.VFXManager.PrepareCamera(overlayCamera, cameraXRSettings);
@@ -2138,6 +2133,7 @@ namespace UnityEngine.Rendering.Universal
 #if DYNAMIC_AMBIENT_PROBE
 
             SupportedRenderingFeatures.active.ambientProbeBaking = false;
+            SupportedRenderingFeatures.active.defaultReflectionProbeBaking = false;
 #endif
         }
 
@@ -2296,6 +2292,12 @@ namespace UnityEngine.Rendering.Universal
             }
 
             return clamped;
+        }
+
+        // Null when a render in progress already uses the container, so a nested render that fails doesn't clear its data
+        static ContextContainer TakeFrameDataOwnership(ContextContainer frameData)
+        {
+            return frameData.Contains<UniversalCameraData>() ? null : frameData;
         }
 
         static UniversalCameraData CreateCameraData(ContextContainer frameData, Camera camera, UniversalAdditionalCameraData additionalCameraData)
@@ -2663,10 +2665,6 @@ namespace UnityEngine.Rendering.Universal
 
                 jitterMat = TemporalAA.CalculateJitterMatrix(cameraData, subpixelJitter);
             }
-            else if (cameraData.IsSTPEnabled())
-            {
-                jitterMat = TemporalAA.CalculateJitterMatrix(cameraData, StpUtils.s_JitterFunc);
-            }
             else
             {
                 jitterMat = TemporalAA.CalculateJitterMatrix(cameraData, TemporalAA.s_JitterFunc);
@@ -2999,12 +2997,6 @@ namespace UnityEngine.Rendering.Universal
             additionalCameraData.historyManager.RequestAccess<TaaHistory>();
             cameraData.taaHistory = additionalCameraData.historyManager.GetHistoryForWrite<TaaHistory>();
 
-            if (cameraData.IsSTPEnabled())
-            {
-                additionalCameraData.historyManager.RequestAccess<StpHistory>();
-                cameraData.stpHistory = additionalCameraData.historyManager.GetHistoryForWrite<StpHistory>();
-            }
-
             IUpscaler activeUpscaler = upscaling.activeUpscaler;
             bool needsAlphaUpscaleHistory = cameraData.isAlphaOutputEnabled && activeUpscaler != null && activeUpscaler.isTemporal && !activeUpscaler.supportsAlphaUpscaling;
             if (needsAlphaUpscaleHistory)
@@ -3030,33 +3022,20 @@ namespace UnityEngine.Rendering.Universal
 #if ENABLE_VR && ENABLE_XR_MODULE
                 xrMultipassEnabled = cameraData.xr.enabled && !cameraData.xr.singlePassEnabled;
 #endif
-                bool allocation;
-                if (cameraData.IsSTPRequested())
-                {
-                    Debug.Assert(cameraData.stpHistory != null);
-
-                    // When STP is active, we don't require the full set of resources needed by TAA.
-                    cameraData.taaHistory.Reset();
-
-                    allocation = cameraData.stpHistory.Update(cameraData);
-                }
-                else
-                {
-                    allocation = cameraData.taaHistory.Update(cameraData, xrMultipassEnabled);
-                }
+                // A temporal upscaler replaces the TAA pass and keeps its history in its upscaler context.
+                IUpscaler activeUpscaler = upscaling.activeUpscaler;
+                bool historyReset = activeUpscaler != null && activeUpscaler.isTemporal
+                    ? cameraData.taaHistory.UpdateWithoutTextures(cameraData, activeUpscaler.upscalerId)
+                    : cameraData.taaHistory.Update(cameraData, xrMultipassEnabled);
 
                 // Fill new history with current frame
                 // XR Multipass renders a "frame" per eye
-                if (allocation)
+                if (historyReset)
                     cameraData.taaSettings.resetHistoryFrames += xrMultipassEnabled ? 2 : 1;
             }
             else
             {
                 cameraData.taaHistory.Reset();   // TAA GPUResources is explicitly released if the feature is turned off. We could refactor this to rely on the type request and the "gc" only.
-
-                // In the case where STP is requested, but TAA gets disabled for various reasons so STP is disabled, we should release the STP history resources
-                if (cameraData.IsSTPRequested())
-                    cameraData.stpHistory?.Reset();
             }
 
             // The alpha history is common to all color-only temporal upscalers,
@@ -3194,7 +3173,13 @@ namespace UnityEngine.Rendering.Universal
         /// </summary>
         internal static bool IsGlobalConstantBufferSupported()
         {
-            return RenderingUtils.usePersistentConstantBuffer && SystemInfo.graphicsDeviceType != GraphicsDeviceType.OpenGLCore;
+            return IsGlobalConstantBufferSupported(SystemInfo.graphicsDeviceType, RenderingUtils.usePersistentConstantBuffer);
+        }
+
+        // The same answer for a given graphics API, which the editor tests compare with the shaders compiled for it.
+        internal static bool IsGlobalConstantBufferSupported(GraphicsDeviceType deviceType, bool usePersistentConstantBuffer)
+        {
+            return usePersistentConstantBuffer && deviceType != GraphicsDeviceType.OpenGLCore;
         }
 
         /// <summary>
@@ -3283,7 +3268,9 @@ namespace UnityEngine.Rendering.Universal
                 }
             }
 
-            var exposureVolume = VolumeManager.instance.stack.GetComponent<ExposureVolume>();
+            // A player's volume stack has no Exposure override when its default volume profile lacks one, so only cameras
+            // that use exposure read it.
+            var exposureVolume = useExposure ? VolumeManager.instance.stack.GetComponent<ExposureVolume>() : null;
             cameraData.exposure = new CameraExposureState(cameraData, exposureVolume, useExposure, exposureHistory);
         }
 

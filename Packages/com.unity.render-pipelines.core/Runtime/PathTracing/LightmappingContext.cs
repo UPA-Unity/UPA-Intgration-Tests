@@ -16,8 +16,12 @@ namespace UnityEngine.PathTracing.Lightmapping
         public LightmapIntegrationResourceCache ResourceCache;
         public RenderTexture AccumulatedOutput;
         public RenderTexture AccumulatedDirectionalOutput;
+        public RenderTexture AccumulatedAOOutput;
+        public RenderTexture AccumulatedValidityOutput;
         public GraphicsBuffer ExpandedOutput;
         public GraphicsBuffer ExpandedOutputDirectional;
+        public GraphicsBuffer ExpandedOutputAO;
+        public GraphicsBuffer ExpandedOutputValidity;
         public GraphicsBuffer GBuffer;
         public GraphicsBuffer CompactedTexelIndices;
         public GraphicsBuffer CompactedGBufferLength;
@@ -46,6 +50,40 @@ namespace UnityEngine.PathTracing.Lightmapping
                 cmd.SetRenderTarget(AccumulatedDirectionalOutput);
                 cmd.ClearRenderTarget(false, true, new Color(0.0f, 0.0f, 0.0f, 0.0f));
             }
+            if (AccumulatedAOOutput is not null)
+            {
+                cmd.SetRenderTarget(AccumulatedAOOutput);
+                cmd.ClearRenderTarget(false, true, new Color(0.0f, 0.0f, 0.0f, 0.0f));
+            }
+            if (AccumulatedValidityOutput is not null)
+            {
+                cmd.SetRenderTarget(AccumulatedValidityOutput);
+                cmd.ClearRenderTarget(false, true, new Color(0.0f, 0.0f, 0.0f, 0.0f));
+            }
+        }
+
+        internal bool InitializeAdditionalIndirectOutputs(LightmapIntegratorOutputs outputs)
+        {
+            if (!InitializeAdditionalIndirectOutput(outputs.HasFlag(LightmapIntegratorOutputs.AO), ref ExpandedOutputAO, ref AccumulatedAOOutput, "AccumulatedAOOutput") ||
+                !InitializeAdditionalIndirectOutput(outputs.HasFlag(LightmapIntegratorOutputs.Validity), ref ExpandedOutputValidity, ref AccumulatedValidityOutput, "AccumulatedValidityOutput"))
+            {
+                Dispose();
+                return false;
+            }
+            return true;
+        }
+
+        bool InitializeAdditionalIndirectOutput(bool needed, ref GraphicsBuffer expandedOutput, ref RenderTexture accumulatedOutput, string name)
+        {
+            expandedOutput?.Dispose();
+            expandedOutput = null;
+            ReleaseAndDestroy(ref accumulatedOutput);
+            if (!needed)
+                return true;
+
+            expandedOutput = new GraphicsBuffer(GraphicsBuffer.Target.Structured | GraphicsBuffer.Target.CopySource, ExpandedOutput.count, sizeof(float) * 4);
+            accumulatedOutput = MakeRenderTexture(_width, _height, name);
+            return accumulatedOutput.Create();
         }
 
         static public RenderTexture MakeRenderTexture(int width, int height, string name)
@@ -218,8 +256,12 @@ namespace UnityEngine.PathTracing.Lightmapping
             IntegratorContext?.Dispose();
             ReleaseAndDestroy(ref AccumulatedOutput);
             ReleaseAndDestroy(ref AccumulatedDirectionalOutput);
+            ReleaseAndDestroy(ref AccumulatedAOOutput);
+            ReleaseAndDestroy(ref AccumulatedValidityOutput);
             ExpandedOutput?.Dispose();
             ExpandedOutputDirectional?.Dispose();
+            ExpandedOutputAO?.Dispose();
+            ExpandedOutputValidity?.Dispose();
             CompactedTexelIndices?.Dispose();
             GBuffer?.Dispose();
             CompactedGBufferLength?.Dispose();

@@ -10,11 +10,9 @@ using UnityEngine.InputSystem.Editor;
 namespace UnityEngine.InputSystem.UI.Editor
 {
     [CustomEditor(typeof(InputSystemUIInputModule))]
-    [InitializeOnLoad]
     internal class InputSystemUIInputModuleEditor : UnityEditor.Editor
     {
-        // ISX-1966 - It's unclear if this initializer will work correctly with CoreCLR and needs to be investigated.
-        static InputSystemUIInputModuleEditor()
+        internal static void OverrideInputModuleComponent()
         {
 #if ENABLE_INPUT_SYSTEM
             InputModuleComponentFactory.SetInputModuleComponentOverride(

@@ -235,7 +235,8 @@ namespace UnityEngine.Rendering.Universal
             }
 
             bool renderOverlayUI = requireHDROutput && enableColorEncodingIfNeeded;
-            m_UberPass.Setup(ditherTexture, filteringOperation, hdrOperations, applySrgbEncoding, !hasFinalPass, renderOverlayUI, bloomIntensityOverride);
+            var activeVignetteMode = GeometryVignetteFeature.GetActiveVignetteMode(m_UberPass.volumeStack.GetComponent<Vignette>(), cameraData.renderer);
+            m_UberPass.Setup(ditherTexture, filteringOperation, hdrOperations, applySrgbEncoding, !hasFinalPass, renderOverlayUI, activeVignetteMode, bloomIntensityOverride);
             m_UberPass.RecordRenderGraph(renderGraph, frameData);
         }
 

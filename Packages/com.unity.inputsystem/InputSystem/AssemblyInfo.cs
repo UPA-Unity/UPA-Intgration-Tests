@@ -9,8 +9,6 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Unity.InputSystem.Tests.Editor")]
 [assembly: InternalsVisibleTo("Unity.InputSystem.Tests")]
 [assembly: InternalsVisibleTo("Unity.InputSystem.PerformanceTests")]
-[assembly: InternalsVisibleTo("Unity.InputSystem.PerformanceTests.Common")]
-[assembly: InternalsVisibleTo("Unity.InputSystem.PerformanceTests.PlayMode")]
 [assembly: InternalsVisibleTo("Unity.InputSystem.PerformanceTests.VirtualDevices")]
 [assembly: InternalsVisibleTo("Unity.InputSystem.IntegrationTests")]
 [assembly: InternalsVisibleTo("Unity.InputSystem.ForUI.Editor")]

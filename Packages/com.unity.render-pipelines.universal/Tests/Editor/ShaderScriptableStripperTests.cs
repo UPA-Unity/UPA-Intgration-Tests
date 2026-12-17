@@ -343,25 +343,28 @@ namespace ShaderStrippingAndPrefiltering
         {
             TestHelper helper;
 
-            helper = new TestHelper(shader, ShaderFeatures.None);
-            helper.data.passName = ShaderScriptableStripper.kPassNameContactShadowOffset;
-            helper.IsTrue(helper.stripper.StripUnusedPass_ContactShadowOffset(ref helper.data));
-            helper.IsTrue(helper.stripper.StripUnusedPass(ref helper.data));
+            foreach (string passName in new[] { ShaderScriptableStripper.kPassNameContactShadowOffset, ShaderScriptableStripper.kPassNameContactShadowsCompose })
+            {
+                helper = new TestHelper(shader, ShaderFeatures.None);
+                helper.data.passName = passName;
+                helper.IsTrue(helper.stripper.StripUnusedPass_ContactShadowOffset(ref helper.data));
+                helper.IsTrue(helper.stripper.StripUnusedPass(ref helper.data));
 
-            helper = new TestHelper(shader, ShaderFeatures.ContactShadowOffset);
-            helper.data.passName = ShaderScriptableStripper.kPassNameContactShadowOffset;
-            helper.IsTrue(helper.stripper.StripUnusedPass_ContactShadowOffset(ref helper.data));
-            helper.IsTrue(helper.stripper.StripUnusedPass(ref helper.data));
+                helper = new TestHelper(shader, ShaderFeatures.ContactShadowOffset);
+                helper.data.passName = passName;
+                helper.IsTrue(helper.stripper.StripUnusedPass_ContactShadowOffset(ref helper.data));
+                helper.IsTrue(helper.stripper.StripUnusedPass(ref helper.data));
 
-            helper = new TestHelper(shader, ShaderFeatures.ScreenSpaceShadows);
-            helper.data.passName = ShaderScriptableStripper.kPassNameContactShadowOffset;
-            helper.IsTrue(helper.stripper.StripUnusedPass_ContactShadowOffset(ref helper.data));
-            helper.IsTrue(helper.stripper.StripUnusedPass(ref helper.data));
+                helper = new TestHelper(shader, ShaderFeatures.ScreenSpaceShadows);
+                helper.data.passName = passName;
+                helper.IsTrue(helper.stripper.StripUnusedPass_ContactShadowOffset(ref helper.data));
+                helper.IsTrue(helper.stripper.StripUnusedPass(ref helper.data));
 
-            helper = new TestHelper(shader, ShaderFeatures.ContactShadowOffset | ShaderFeatures.ScreenSpaceShadows);
-            helper.data.passName = ShaderScriptableStripper.kPassNameContactShadowOffset;
-            helper.IsFalse(helper.stripper.StripUnusedPass_ContactShadowOffset(ref helper.data));
-            helper.IsFalse(helper.stripper.StripUnusedPass(ref helper.data));
+                helper = new TestHelper(shader, ShaderFeatures.ContactShadowOffset | ShaderFeatures.ScreenSpaceShadows);
+                helper.data.passName = passName;
+                helper.IsFalse(helper.stripper.StripUnusedPass_ContactShadowOffset(ref helper.data));
+                helper.IsFalse(helper.stripper.StripUnusedPass(ref helper.data));
+            }
         }
 
         public void TestStripUnusedPass_Decals(Shader shader)

@@ -76,5 +76,15 @@ namespace UnityEditor.TestTools.TestRunner.UnityTestProtocol
                 Logger.Log(msg);
             }
         }
+
+        public void ReportArtifactPublished(string path, bool allowOverwrite, string parentSpanId)
+        {
+            Logger.Log(new ArtifactPublishMessage
+            {
+                Destination = path,
+                AllowOverwrite = allowOverwrite,
+                ParentSpanId = parentSpanId,
+            });
+        }
     }
 }

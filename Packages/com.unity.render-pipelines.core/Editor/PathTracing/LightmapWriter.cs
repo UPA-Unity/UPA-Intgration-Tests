@@ -22,17 +22,18 @@ namespace UnityEditor.PathTracing.LightBakerBridge
         readonly SemaphoreSlim _encodeRequested = new(0, 1);
         readonly ManualResetEventSlim _slotFree = new(true);
 
-        RenderTexture _slot;
+        Texture2D _slot;
         NativeArray<byte> _slotPixels;
         uint _slotWidth;
         uint _slotHeight;
         string _slotPath;
         bool _slotInUse;
-        bool _slotHandedToWriterThread;
-        AsyncGPUReadbackRequest _readback;
         volatile string _writeFailure;
         bool _writeFailureLogged;
         volatile bool _disposing;
+        byte[] _encodedBlack;
+        int _encodedBlackWidth;
+        int _encodedBlackHeight;
 
         public LightmapWriter()
         {
@@ -58,36 +59,75 @@ namespace UnityEditor.PathTracing.LightBakerBridge
                 return false;
             }
 
-            EnsureSlotMatches(renderTex);
-            cmd.CopyTexture(renderTex, _slot);
-            GraphicsHelpers.Flush(cmd);
-
+            _slotPixels = ReadIntoSlot(cmd, renderTex);
             _slotInUse = true;
-            _slotHandedToWriterThread = false;
             _slotPath = LightmapIntegrationHelpers.BuildLightmapComponentPath(outputType, lightmapIndex, folderPath);
             _slotFree.Reset();
-
-            _readback = AsyncGPUReadback.RequestIntoNativeArray(ref _slotPixels, _slot, 0, ReadbackFormat, HandSlotToWriterThread);
+            _encodeRequested.Release();
             return true;
         }
 
-        public void StartEncodingIfReadbackDone()
+        public bool WriteBlack(int width, int height, string outputType, int lightmapIndex, string folderPath)
         {
-            if (!_slotInUse || _slotHandedToWriterThread)
-                return;
+            string path = LightmapIntegrationHelpers.BuildLightmapComponentPath(outputType, lightmapIndex, folderPath);
+            try
+            {
+                if (_encodedBlack == null || _encodedBlackWidth != width || _encodedBlackHeight != height)
+                {
+                    _encodedBlack = null;
+                    using var black = new NativeArray<byte>(width * height * (int)GraphicsFormatUtility.GetBlockSize(ReadbackFormat), Allocator.Persistent, NativeArrayOptions.ClearMemory);
+                    NativeArray<byte> encoded = _encodeToR2D(black, ReadbackFormat, (uint)width, (uint)height, 0);
+                    bool encodedValid = encoded.IsCreated && encoded.Length > 0;
+                    if (encodedValid)
+                        _encodedBlack = encoded.ToArray();
+                    if (encoded.IsCreated)
+                        encoded.Dispose();
+                    if (!encodedValid)
+                    {
+                        Debug.LogError($"Failed to encode lightmap {path}.");
+                        return false;
+                    }
+                    _encodedBlackWidth = width;
+                    _encodedBlackHeight = height;
+                }
 
-            _readback.Update();
-            if (_readback.done)
-                HandSlotToWriterThread(_readback);
+                Directory.CreateDirectory(folderPath);
+                File.WriteAllBytes(path, _encodedBlack);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"Failed to write lightmap {path}: {e.Message}");
+                return false;
+            }
+        }
+
+        public bool ReadPixels(CommandBuffer cmd, RenderTexture renderTex, out NativeArray<Vector4> pixels)
+        {
+            pixels = default;
+            if (!WaitForPendingWrite())
+                return false;
+
+            pixels = ReadIntoSlot(cmd, renderTex).Reinterpret<Vector4>(sizeof(byte));
+            return true;
+        }
+
+        NativeArray<byte> ReadIntoSlot(CommandBuffer cmd, RenderTexture renderTex)
+        {
+            GraphicsHelpers.Flush(cmd);
+            EnsureSlotMatches(renderTex);
+
+            RenderTexture previousActive = RenderTexture.active;
+            RenderTexture.active = renderTex;
+            _slot.ReadPixels(new Rect(0, 0, renderTex.width, renderTex.height), 0, 0, false);
+            RenderTexture.active = previousActive;
+            return _slot.GetPixelData<byte>(0);
         }
 
         public bool WaitForPendingWrite()
         {
             if (_slotInUse)
             {
-                if (!_readback.done)
-                    _readback.WaitForCompletion();
-                HandSlotToWriterThread(_readback);
                 _slotFree.Wait();
                 _slotInUse = false;
             }
@@ -103,41 +143,22 @@ namespace UnityEditor.PathTracing.LightBakerBridge
             return false;
         }
 
-        void HandSlotToWriterThread(AsyncGPUReadbackRequest readback)
-        {
-            if (_slotHandedToWriterThread)
-                return;
-            _slotHandedToWriterThread = true;
-
-            if (readback.hasError)
-            {
-                _writeFailure = $"Failed to read lightmap {_slotPath} back from the GPU.";
-                _slotFree.Set();
-                return;
-            }
-            _encodeRequested.Release();
-        }
-
         void EnsureSlotMatches(RenderTexture renderTex)
         {
             bool slotMatches = _slot != null &&
                 _slot.width == renderTex.width &&
-                _slot.height == renderTex.height &&
-                _slot.graphicsFormat == renderTex.graphicsFormat;
+                _slot.height == renderTex.height;
             if (slotMatches)
                 return;
 
             ReleaseSlot();
-            _slot = new RenderTexture(renderTex.width, renderTex.height, 0, renderTex.graphicsFormat)
+            _slot = new Texture2D(renderTex.width, renderTex.height, ReadbackFormat, TextureCreationFlags.DontInitializePixels)
             {
                 name = "LightmapWriter slot",
                 hideFlags = HideFlags.HideAndDontSave
             };
-            _slot.Create();
             _slotWidth = (uint)renderTex.width;
             _slotHeight = (uint)renderTex.height;
-            int byteCount = renderTex.width * renderTex.height * (int)GraphicsFormatUtility.GetBlockSize(ReadbackFormat);
-            _slotPixels = new NativeArray<byte>(byteCount, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
         }
 
         void WriterThreadLoop()
@@ -196,14 +217,12 @@ namespace UnityEditor.PathTracing.LightBakerBridge
 
         void ReleaseSlot()
         {
+            _slotPixels = default;
             if (_slot != null)
             {
-                _slot.Release();
                 CoreUtils.Destroy(_slot);
                 _slot = null;
             }
-            if (_slotPixels.IsCreated)
-                _slotPixels.Dispose();
         }
 
         public void Dispose()

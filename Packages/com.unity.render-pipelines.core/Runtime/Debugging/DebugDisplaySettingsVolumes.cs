@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 
 #if UNITY_EDITOR
@@ -244,7 +245,7 @@ namespace UnityEngine.Rendering
                 return valueString ?? Strings.none;
             }
 
-            return value.ToString();
+            return value is IFormattable formattable ? formattable.ToString(null, CultureInfo.InvariantCulture) : value.ToString();
         }
 
         static class Strings
@@ -600,7 +601,7 @@ namespace UnityEngine.Rendering
                                 var scope = chain.volume.isGlobal ? Strings.global : Strings.local;
                                 var weight = data.GetVolumeWeight(chain.volume);
                                 if (chain.volumeComponent.active)
-                                    return $"{scope} ({(weight * 100f):F2}%)";
+                                    return $"{scope} ({(weight * 100f).ToString("F2", CultureInfo.InvariantCulture)}%)";
                                 else
                                     return $"{scope} (disabled)";
                             },

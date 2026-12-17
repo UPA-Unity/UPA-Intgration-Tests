@@ -53,21 +53,22 @@ namespace UnityEngine.InputSystem
     [SuppressMessage("Microsoft.Naming", "CA1724:TypeNamesShouldNotMatchNamespaces", Justification = "Options for namespaces are limited due to the legacy input class. Agreed on this as the least bad solution.")]
     public static partial class InputSystem
     {
+        // In the Editor, InputSystemEditorLifecycle initializes the Input System each time code is loaded.
+        // A Player can't use the code lifecycle callbacks for this: they all run before the Player loads its preloaded
+        // assets, so the InputSettings asset and the project-wide actions would be missing for the whole session.
+        #if !UNITY_EDITOR
         static InputSystem()
         {
-            // [InitializeOnLoad] only works in the editor and is managed by the static constructor in
-            // InputSystemEditorInitializer class.
-            // Here we only need to make sure that the static constructor is called in the player.
-            #if !UNITY_EDITOR
-            GlobalInitialize(calledFromCtor: true);
-            #endif
+            InitializeInPlayer(null, true);
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void RuntimeInitialize()
         {
-            GlobalInitialize(calledFromCtor: false);
+            RunInitialUpdate();
         }
+
+        #endif
 
         #region Layouts
 
@@ -1547,11 +1548,15 @@ namespace UnityEngine.InputSystem
         }
 
         /// <summary>
-        /// Return the device with given name or layout <param name="nameOrLayout"/>.
+        /// Finds the first device with the given name or layout, ignoring case.
         /// Returns null if no such device currently exists.
         /// </summary>
         /// <param name="nameOrLayout">Unique device name or layout to search for.</param>
         /// <returns>The device matching the given search criteria or null.</returns>
+        /// <remarks>
+        /// A device whose layout is based on the given layout doesn't match.
+        /// To find a device by its type, use <see cref="GetDevice{TDevice}()"/>.
+        /// </remarks>
         /// <seealso cref="GetDevice(Type)"/>
         /// <seealso cref="GetDevice{TDevice}"/>
         /// <seealso cref="AddDevice{TDevice}"/>
@@ -1562,11 +1567,16 @@ namespace UnityEngine.InputSystem
 
         ////REVIEW: this API seems inconsistent with GetDevice(string); both have very different meaning yet very similar signatures
         /// <summary>
-        /// Return the most recently used device that is assignable to the given type <typeparamref name="TDevice"/>.
+        /// Finds the device assignable to the given type <typeparamref name="TDevice"/> with the most recent input.
         /// Returns null if no such device currently exists.
         /// </summary>
         /// <typeparam name="TDevice">Type of device to look for.</typeparam>
         /// <returns>The device that is assignable to the given type or null.</returns>
+        /// <remarks>
+        /// The result is the device with the latest <see cref="InputDevice.lastUpdateTime"/>.
+        /// If no device has received input yet, or two have the same time, the result is the one added first.
+        /// A gamepad's sensors are separate devices, so the result can be a gamepad's sensor.
+        /// </remarks>
         /// <seealso cref="GetDevice(string)"/>
         /// <seealso cref="GetDevice(Type)"/>
         public static TDevice GetDevice<TDevice>()
@@ -1577,11 +1587,16 @@ namespace UnityEngine.InputSystem
 
         ////REVIEW: this API seems inconsistent with GetDevice(string); both have very different meaning yet very similar signatures
         /// <summary>
-        /// Return the most recently used device that is assignable to the given type <param name="type"/>.
+        /// Finds the device assignable to the given type with the most recent input.
         /// Returns null if no such device currently exists.
         /// </summary>
         /// <param name="type">Type of the device</param>
         /// <returns>The device that is assignable to the given type or null.</returns>
+        /// <remarks>
+        /// The result is the device with the latest <see cref="InputDevice.lastUpdateTime"/>.
+        /// If no device has received input yet, or two have the same time, the result is the one added first.
+        /// A gamepad's sensors are separate devices, so the result can be a gamepad's sensor.
+        /// </remarks>
         /// <seealso cref="GetDevice(string)"/>
         /// <seealso cref="GetDevice&lt;TDevice&gt;()"/>
         public static InputDevice GetDevice(Type type)
@@ -1605,13 +1620,15 @@ namespace UnityEngine.InputSystem
 
         ////REVIEW: this API seems inconsistent with GetDevice(string); both have very different meaning yet very similar signatures
         /// <summary>
-        /// Return the device of the given type <typeparamref name="TDevice"/> that has the
+        /// Finds the device of the given type <typeparamref name="TDevice"/> that has the
         /// given usage assigned. Returns null if no such device currently exists.
         /// </summary>
         /// <param name="usage">Usage of the device, e.g. "LeftHand".</param>
         /// <typeparam name="TDevice">Type of device to look for.</typeparam>
         /// <returns>The device with the given type and usage or null.</returns>
         /// <remarks>
+        /// Among the devices with the usage, the result is the one with the most recent input, as in <see cref="GetDevice{TDevice}()"/>.
+        ///
         /// Devices usages are most commonly employed to "tag" devices for a specific role.
         /// A common scenario, for example, is to distinguish which hand a specific <see cref="XR.XRController"/>
         /// is associated with. However, arbitrary usages can be assigned to devices.
@@ -1654,13 +1671,15 @@ namespace UnityEngine.InputSystem
         }
 
         /// <summary>
-        /// Return the device of the given type <typeparamref name="TDevice"/> that has the
+        /// Finds the device of the given type <typeparamref name="TDevice"/> that has the
         /// given usage assigned. Returns null if no such device currently exists.
         /// </summary>
         /// <param name="usage">Usage of the device, e.g. "LeftHand".</param>
         /// <typeparam name="TDevice">Type of device to look for.</typeparam>
         /// <returns>The device with the given type and usage or null.</returns>
         /// <remarks>
+        /// Among the devices with the usage, the result is the one with the most recent input, as in <see cref="GetDevice{TDevice}()"/>.
+        ///
         /// Devices usages are most commonly employed to "tag" devices for a specific role.
         /// A common scenario, for example, is to distinguish which hand a specific <see cref="XR.XRController"/>
         /// is associated with. However, arbitrary usages can be assigned to devices.
@@ -3440,12 +3459,6 @@ namespace UnityEngine.InputSystem
         }
 
         /// <summary>
-        /// Callback for editor-side global initialization. Set by InputSystemEditorInitializer.
-        /// The bool parameter is <c>calledFromCtor</c>.
-        /// </summary>
-        internal static Action<bool> s_EditorGlobalInitializeCallback;
-
-        /// <summary>
         ///  We have this function to hide away instanceId -> entityId migration that happened in Unity 6.3
         /// </summary>
         public static bool HasNativeObject(Object obj)
@@ -3458,32 +3471,6 @@ namespace UnityEngine.InputSystem
 
 
         #endif
-
-        internal static Func<bool> s_IsCodeReloadDisabled;
-
-        private static void GlobalInitialize(bool calledFromCtor)
-        {
-            // This method is called twice: once from the static ctor and again from RuntimeInitialize().
-            // We handle the calls differently for the Editor and Player.
-
-#if UNITY_EDITOR
-            // Editor initialization is handled by InputSystemEditorInitializer via [InitializeOnLoad].
-            // Delegate to the editor callback if registered.
-            s_EditorGlobalInitializeCallback?.Invoke(calledFromCtor);
-#else
-            // In the Player, simply initialize InputSystem from the ctor and then execute the initial update
-            // from the second call. This saves us from needing another RuntimeInitializeOnLoad attribute.
-
-            if (calledFromCtor)
-            {
-                InitializeInPlayer(null, true);
-            }
-            else
-            {
-                RunInitialUpdate();
-            }
-            #endif // UNITY_EDITOR
-        }
 
         // Initialization is triggered by accessing InputSystem. Some parts (like InputActions)
         // do not rely on InputSystem and thus can be accessed without tapping InputSystem.
@@ -3545,8 +3532,8 @@ namespace UnityEngine.InputSystem
 #if !UNITY_DISABLE_DEFAULT_INPUT_PLUGIN_INITIALIZATION
 
         #if UNITY_EDITOR
-        // Plug-ins must only be initialized once, since many of them use static fields.
-        // When code reloads are disabled, we must guard against this method being called a second time.
+        // Plug-ins must only be initialized once per code load, since many of them use static fields.
+        // The test hooks reset this before initializing again.
         internal static bool s_PluginsInitialized = false;
         #endif
 

@@ -60,6 +60,11 @@ namespace UnityEditor.Rendering.Universal
             m_MultipleScatteringIntensity = Unpack(o.Find(x => x.multipleScatteringIntensity));
         }
 
+        protected override void OnBeforeInspectorGUI()
+        {
+            VolumetricFogSetupGuide.DrawNextStep(VolumetricFogSetupGuide.Inspector.FogOverride);
+        }
+
         static UnityEngine.GUIContent Label(SerializedDataParameter property, string text)
             => L10n.TextContent(text, property.GetAttribute<UnityEngine.TooltipAttribute>()?.tooltip, null, null);
 

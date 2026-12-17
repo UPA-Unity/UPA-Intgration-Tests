@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Unity.IntegerTime;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputForUI;
 
@@ -10,7 +11,7 @@ namespace UnityEngine.InputSystem.Plugins.InputForUI
     using EventModifiers = UnityEngine.InputForUI.EventModifiers;
     using EventProvider = UnityEngine.InputForUI.EventProvider;
 
-    internal class InputSystemProvider : IEventProviderImpl
+    internal partial class InputSystemProvider : IEventProviderImpl
     {
         InputEventPartialProvider m_InputEventPartialProvider;
 
@@ -65,7 +66,8 @@ namespace UnityEngine.InputSystem.Plugins.InputForUI
 
         static Action<InputActionAsset> s_OnRegisterActions;
 
-        static InputSystemProvider()
+        [OnCodeInitializing]
+        static void RegisterAsProvider()
         {
             // Only if InputSystem is enabled in the PlayerSettings do we set it as the provider.
             // This includes situations where both InputManager and InputSystem are enabled.
@@ -73,9 +75,6 @@ namespace UnityEngine.InputSystem.Plugins.InputForUI
             EventProvider.SetInputSystemProvider(new InputSystemProvider());
 #endif // ENABLE_INPUT_SYSTEM
         }
-
-        [RuntimeInitializeOnLoadMethod(loadType: RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Bootstrap() {} // Empty function. Exists only to invoke the static class constructor in Runtime Players
 
         DiscreteTime m_CurrentTime => (DiscreteTime)Time.timeAsRational;
 

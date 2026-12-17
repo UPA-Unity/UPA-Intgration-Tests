@@ -3,6 +3,39 @@ using System;
 namespace UnityEngine.Rendering.Universal
 {
     /// <summary>
+    /// The methods URP can use to render the vignette.
+    /// </summary>
+    public enum VignetteMode
+    {
+        /// <summary>
+        /// Applies the vignette as a full-screen post-processing effect that tints or darkens the image.
+        /// </summary>
+        ScreenSpace,
+
+        /// <summary>
+        /// Draws the vignette as geometry during rendering, so the GPU skips the pixels the vignette hides.
+        /// </summary>
+        /// <remarks>
+        /// This mode works without post-processing and requires a <see cref="GeometryVignetteFeature"/> on the camera's renderer. Cameras whose renderer doesn't have it use <see cref="ScreenSpace"/> if post-processing is enabled on the camera.
+        /// </remarks>
+        Geometry,
+    }
+
+    /// <summary>
+    /// A <see cref="VolumeParameter"/> that holds a <see cref="VignetteMode"/> value.
+    /// </summary>
+    [Serializable]
+    public sealed class VignetteModeParameter : VolumeParameter<VignetteMode>
+    {
+        /// <summary>
+        /// Creates a new <see cref="VignetteModeParameter"/> instance.
+        /// </summary>
+        /// <param name="value">The initial value to store in the parameter.</param>
+        /// <param name="overrideState">The initial override state for the parameter.</param>
+        public VignetteModeParameter(VignetteMode value, bool overrideState = false) : base(value, overrideState) { }
+    }
+
+    /// <summary>
     /// A volume component that holds settings for the Vignette effect.
     /// </summary>
     /// <remarks>
@@ -108,6 +141,12 @@ namespace UnityEngine.Rendering.Universal
     [URPHelpURL("urp/post-processing-vignette")]
     public sealed class Vignette : VolumeComponent, IPostProcessComponent
     {
+        /// <summary>
+        /// The method URP uses to render the vignette.
+        /// </summary>
+        [Tooltip("How URP renders the vignette. Screen Space applies it during post-processing. Geometry draws it during rendering, which saves GPU time on tile-based GPUs and works without post-processing. Geometry requires the Geometry Vignette Renderer Feature.")]
+        public VignetteModeParameter mode = new VignetteModeParameter(VignetteMode.ScreenSpace);
+
         /// <summary>
         /// Specifies the color of the vignette.
         /// </summary>

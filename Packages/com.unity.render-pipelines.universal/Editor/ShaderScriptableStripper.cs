@@ -191,6 +191,7 @@ namespace UnityEditor.Rendering.Universal
         public static readonly string kPassNameXRFinalPost = "FinalPostXR";
         public static readonly string kPassNameRenderingLayerMask2D = "Rendering Layer Mask";
         public static readonly string kPassNameContactShadowOffset = "ContactShadowOffset";
+        public static readonly string kPassNameContactShadowsCompose = "ContactShadowsCompose";
 
         // Keywords
         LocalKeyword m_MainLightShadows;
@@ -1394,8 +1395,8 @@ namespace UnityEditor.Rendering.Universal
 
         internal bool StripUnusedPass_ContactShadowOffset(ref IShaderScriptableStrippingData strippingData)
         {
-            // Only the Screen Space Shadows renderer feature draws the pass.
-            if (strippingData.passName == kPassNameContactShadowOffset
+            // Only the Screen Space Shadows renderer feature draws these passes.
+            if ((strippingData.passName == kPassNameContactShadowOffset || strippingData.passName == kPassNameContactShadowsCompose)
                 && (!strippingData.IsShaderFeatureEnabled(ShaderFeatures.ContactShadowOffset) || !strippingData.IsShaderFeatureEnabled(ShaderFeatures.ScreenSpaceShadows)))
                 return true;
             return false;

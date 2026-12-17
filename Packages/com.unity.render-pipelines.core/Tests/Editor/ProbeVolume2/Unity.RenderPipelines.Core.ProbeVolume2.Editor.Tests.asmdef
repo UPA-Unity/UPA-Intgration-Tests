@@ -1,0 +1,26 @@
+{
+    "name": "Unity.RenderPipelines.Core.ProbeVolume2.Editor.Tests",
+    "rootNamespace": "",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Unity.RenderPipelines.Core.ProbeVolume2.Runtime",
+        "Unity.RenderPipelines.Core.ProbeVolume2.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "ADAPTIVE_PROBE_VOLUMES_V2"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -23,10 +23,16 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
     internal class DefaultTestWorkItem : UnityWorkItem
     {
         private TestCommand _command;
+        private readonly ITestFilter m_Filter;
+
         public DefaultTestWorkItem(TestMethod test, ITestFilter filter)
             : base(test, null)
         {
-            _command = TestCommandBuilder.BuildTestCommand(test, filter);
+            m_Filter = filter;
+
+            // A test that already finished before a domain reload only has its result restored
+            if (!m_DontRunRestoringResult)
+                _command = TestCommandBuilder.BuildTestCommand(test, filter);
         }
 
         protected override IEnumerable PerformWork()
@@ -37,6 +43,9 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
                 Result = Context.CurrentResult;
                 yield break;
             }
+
+            if (_command == null)
+                _command = TestCommandBuilder.BuildTestCommand((TestMethod)Test, m_Filter);
 
             try
             {

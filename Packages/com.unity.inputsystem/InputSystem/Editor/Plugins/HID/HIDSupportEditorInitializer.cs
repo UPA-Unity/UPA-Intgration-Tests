@@ -8,12 +8,11 @@ namespace UnityEngine.InputSystem.HID.Editor
     /// <summary>
     /// Handles Editor-specific initialization for HID support.
     /// </summary>
-    [InitializeOnLoad]
     internal static class HIDSupportEditorInitializer
     {
         private static readonly GUIContent s_HIDDescriptor = new GUIContent("HID Descriptor");
 
-        static HIDSupportEditorInitializer()
+        internal static void AddDeviceToolbarButton()
         {
             // Add toolbar button to any devices using the "HID" interface. Opens
             // a window to browse the HID descriptor of the device.

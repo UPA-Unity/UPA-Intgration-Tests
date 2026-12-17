@@ -1321,6 +1321,12 @@ namespace UnityEngine.Rendering.Universal.Tests
         [Test]
         public void Render_ExposureReadout_KeepsSceneShaderVariants()
         {
+            if (Application.platform == RuntimePlatform.WindowsEditor
+                && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Vulkan
+                && SystemInfo.renderingThreadingMode == RenderingThreadingMode.NativeGraphicsJobsSplitThreading
+                && System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg.Equals("-force-ugk", System.StringComparison.OrdinalIgnoreCase)))
+                Assert.Ignore("https://jira.unity3d.com/browse/UUM-161921");
+
             bool allowAsyncCompilation = UnityEditor.ShaderUtil.allowAsyncCompilation;
             UnityEditor.ShaderUtil.allowAsyncCompilation = false;
             try

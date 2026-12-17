@@ -307,7 +307,8 @@ namespace UnityEngine.InputSystem
         ///
         /// > [!NOTE]
         /// > For <see cref="InputDevice">devices</see>, this property is true if any control on the device
-        /// is marked as noisy.
+        /// is marked as noisy, or if the device's layout marks the whole device as noisy
+        /// (see <see cref="InputControlLayoutAttribute.isNoisy"/>).
         ///
         /// The primary effect of being noisy is on <see cref="InputDevice.MakeCurrent"/> and
         /// on interactive rebinding (see <see cref="InputActionRebindingExtensions.RebindingOperation"/>).

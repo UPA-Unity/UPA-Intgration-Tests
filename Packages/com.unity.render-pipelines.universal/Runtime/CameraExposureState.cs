@@ -45,6 +45,16 @@ namespace UnityEngine.Rendering.Universal
 
         internal CameraExposureState(UniversalCameraData cameraData, ExposureVolume exposureVolume, bool useExposure, ExposureHistory history)
         {
+            // Without Use Exposure, no pass reads the volume values, and exposureVolume is null.
+            if (!useExposure)
+            {
+                this = default;
+                inactiveReason = AutomaticExposurePass.InactiveReason.ExposureDisabled;
+                this.history = history;
+                resetHistoryRequested = cameraData.resetHistoryRequested;
+                return;
+            }
+
             this.useExposure = useExposure;
             mode = exposureVolume.mode.value;
             inactiveReason = AutomaticExposurePass.GetInactiveReason(cameraData, useExposure, mode);

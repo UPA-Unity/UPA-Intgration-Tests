@@ -69,13 +69,30 @@ namespace DocCodeSamples.Tests
         {
             #region gamepadSensors
             // Both properties are null if the gamepad has no such sensor.
-            var gyroscope = gamepad.gyroscope;
+            UnityEngine.InputSystem.Gyroscope gyroscope = gamepad.gyroscope;
             if (gyroscope != null)
                 InputSystem.EnableDevice(gyroscope);
 
-            var accelerometer = gamepad.accelerometer;
+            Accelerometer accelerometer = gamepad.accelerometer;
             if (accelerometer != null)
                 InputSystem.EnableDevice(accelerometer);
+            #endregion
+        }
+
+        void CompareGyroscopeAndButtonTimes(Gamepad gamepad)
+        {
+            #region gamepadSampleTime
+            UnityEngine.InputSystem.Gyroscope gyroscope = gamepad.gyroscope;
+
+            // A disabled gyroscope usually gets no input, so its time is old.
+            if (gyroscope != null && gyroscope.enabled &&
+                gamepad.buttonSouth.wasPressedThisFrame)
+            {
+                // The gamepad time covers any control, not only this button.
+                double difference = System.Math.Abs(
+                    gamepad.lastUpdateTime - gyroscope.lastUpdateTime);
+                Debug.Log($"Updates are {difference} seconds apart.");
+            }
             #endregion
         }
     }

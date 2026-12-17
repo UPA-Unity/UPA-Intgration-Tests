@@ -111,8 +111,14 @@ namespace UnityEngine.Rendering.Universal
 #else
                 bool isWebGL = Application.platform == RuntimePlatform.WebGLPlayer;
 #endif
-                return SystemInfo.graphicsDeviceType != GraphicsDeviceType.OpenGLES3 || isWebGL;
+                return UsesPersistentConstantBuffer(SystemInfo.graphicsDeviceType, isWebGL);
             }
+        }
+
+        // The same choice for a given graphics API, which the editor tests compare with the shaders compiled for it.
+        internal static bool UsesPersistentConstantBuffer(GraphicsDeviceType deviceType, bool isWebGL)
+        {
+            return deviceType != GraphicsDeviceType.OpenGLES3 || isWebGL;
         }
 
         internal static bool SupportsLightLayers(GraphicsDeviceType type)

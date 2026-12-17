@@ -345,6 +345,9 @@ namespace UnityEngine.PathTracing.Core
             var options = new AccelerationStructureOptions()
             {
                 buildFlags = BuildFlags.None, // TODO: Consider whether to use BuildFlags.MinimizeMemory once https://jira.unity3d.com/browse/UUM-54575 is fixed.
+#if UNITY_EDITOR
+                useCPUBuild = true,
+#endif
             };
             _rayTracingAccelerationStructure = new AccelStructAdapter(ctx.CreateAccelerationStructure(options), new GeometryPool(GeometryPoolDesc.NewForBaking(), ctx.Resources.geometryPoolKernels, ctx.Resources.copyBuffer));
 

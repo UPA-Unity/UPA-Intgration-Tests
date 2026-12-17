@@ -1,3 +1,6 @@
+#define GRA_VERTEX_SHADER SHADER_STAGE_VERTEX
+#define GRA_PIXEL_SHADER SHADER_STAGE_FRAGMENT
+
 #include "GraniteShaderLibBase.hlsl"
 
 #define VtAddressMode_Wrap 0

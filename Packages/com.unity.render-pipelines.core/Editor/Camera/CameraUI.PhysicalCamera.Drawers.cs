@@ -228,7 +228,7 @@ namespace UnityEditor.Rendering
                     using (var checkScope = new EditorGUI.ChangeCheckScope())
                     {
                         float typedAperture = EditorGUI.FloatField(textRect, cam.aperture.floatValue);
-                        if (checkScope.changed)
+                        if (checkScope.changed && !float.IsNaN(typedAperture))
                             cam.aperture.floatValue = Mathf.Clamp(typedAperture, Camera.kMinAperture, Camera.kMaxAperture);
                     }
 

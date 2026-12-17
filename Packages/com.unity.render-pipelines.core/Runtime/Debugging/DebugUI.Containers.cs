@@ -37,7 +37,7 @@ namespace UnityEngine.Rendering
 
                 var content = new VisualElement();
                 content.AddToClassList("debug-window-container-content");
-                AddChildren(content, m_Context);
+                AddChildren(content, buildContext);
                 container.Add(content);
 
                 return container;
@@ -212,7 +212,7 @@ namespace UnityEngine.Rendering
             protected override VisualElement Create()
             {
                 var container = new UIElements.Foldout { text = displayName };
-                if (m_Context == Context.Editor && (contextMenuItems != null || !string.IsNullOrEmpty(documentationUrl)))
+                if (buildContext == Context.Editor && (contextMenuItems != null || !string.IsNullOrEmpty(documentationUrl)))
                 {
 #if UNITY_EDITOR
                     // Get Toggle element of the Foldout to be able to attach the help and menu buttons
@@ -260,9 +260,10 @@ namespace UnityEngine.Rendering
                     SetValue(container.value);
                 });
                 // Sync value to object based on navigation events separately, because they don't trigger a ChangeEvent
+                var headerToggle = container.Q<Toggle>();
                 container.RegisterCallback<NavigationMoveEvent>(evt =>
                 {
-                    if (DebugManager.instance.selectedWidget == this)
+                    if (evt.target is VisualElement target && (target == headerToggle || headerToggle.Contains(target)))
                     {
                         if (evt.direction == NavigationMoveEvent.Direction.Right)
                             SetValue(true);
@@ -299,14 +300,15 @@ namespace UnityEngine.Rendering
                         values = columnLabelsValues
                     };
 
-                    container.Add(header.ToVisualElement(m_Context));
+                    container.Add(header.ToVisualElement(buildContext));
 
+                    var labelWidth = ValueTuple.GetLabelWidth(buildContext);
                     container.RegisterCallback<GeometryChangedEvent>(evt =>
                     {
                         var numColumns = columnLabels.Length;
                         foreach (var visualElement in container.Children())
                         {
-                            var width = (evt.newRect.width - ValueTuple.GetLabelWidth(m_Context)) / numColumns;
+                            var width = (evt.newRect.width - labelWidth) / numColumns;
                             int i = 0;
                             foreach (var child in visualElement.Children())
                             {
@@ -319,7 +321,7 @@ namespace UnityEngine.Rendering
                     });
                 }
 
-                AddChildren(container, m_Context);
+                AddChildren(container, buildContext);
 
                 return container;
             }
@@ -359,8 +361,7 @@ namespace UnityEngine.Rendering
                     if (opened != value)
                     {
 #if ENABLE_RENDERING_DEBUGGER_UI
-                        if (m_VisualElement != null)
-                            DebugManager.instance.schedulerTracker.SetHierarchyEnabled(m_Context, this, value);
+                        DebugManager.instance.schedulerTracker.SetFoldoutOpened(this, value);
 
 #endif
                         m_Opened = value;
@@ -572,13 +573,15 @@ namespace UnityEngine.Rendering
                         values = columnLabelsValues
                     };
 
-                    var headerVisualElement = header.ToVisualElement(m_Context);
+                    var headerVisualElement = header.ToVisualElement(buildContext);
                     headerVisualElement.AddToClassList("debug-window-table-header-row");
 
                     foreach (var headerElement in headerVisualElement.Children())
                         headerElement.AddToClassList("debug-window-table-header-cell");
 
                     container.Add(headerVisualElement);
+
+                    var labelWidth = ValueTuple.GetLabelWidth(buildContext);
 
                     // NOTE: Current implementation constructs the table cells from individual elements, so cell width needs to be
                     // set manually like this. This is necessary because of the DebugUI.Table/Row structure, which is why we can't use
@@ -588,7 +591,7 @@ namespace UnityEngine.Rendering
                         var numColumns = columnLabelsValues.Length;
                         var availableWidth = evt.newRect.width;
                         if (displayRowNames)
-                            availableWidth -= ValueTuple.GetLabelWidth(m_Context);
+                            availableWidth -= labelWidth;
                         var width = availableWidth / numColumns;
 
                         foreach (var visualElement in container.Children())
@@ -609,7 +612,7 @@ namespace UnityEngine.Rendering
                     });
                 }
 
-                AddChildren(container, m_Context);
+                AddChildren(container, buildContext);
 
                 container.enabledSelf = !isReadOnly;
 
@@ -634,7 +637,7 @@ namespace UnityEngine.Rendering
                     var rowContainer = new UIElements.VisualElement();
                     rowContainer.AddToClassList("debug-window-table-row");
 
-                    var label = new Label(displayName) { style = { width = ValueTuple.GetLabelWidth(m_Context) }, };
+                    var label = new Label(displayName) { style = { width = ValueTuple.GetLabelWidth(buildContext) }, };
                     label.AddToClassList("debug-window-table-row-displayname");
                     label.AddToClassList("debug-window-search-filter-target");
                     rowContainer.Add(label);
@@ -642,7 +645,7 @@ namespace UnityEngine.Rendering
                     foreach (var c in children)
                     {
                         c.keepLayoutWhenHidden = true;
-                        var rowElement = c.ToVisualElement(m_Context);
+                        var rowElement = c.ToVisualElement(buildContext);
                         rowElement.AddToClassList("debug-window-table-cell");
 
                         // In Table layout we don't want to show the labels of DebugUI.Values

@@ -36,6 +36,15 @@ surface-cache:
       - ^.*SurfaceCache.*$
   area: Lighting
 
+probe-volume-2:
+  when:
+    path:
+      - ^Runtime/Lighting/ProbeVolume2/.*$
+      - ^Tests/Editor/ProbeVolume2/.*$
+      - ^Editor/ShaderScriptableStripper\.cs$
+      - ^Editor/ShaderBuildPreprocessor\.cs$
+  area: Lighting
+
 internals-visible-to-grant-tests:
   when:
     path:

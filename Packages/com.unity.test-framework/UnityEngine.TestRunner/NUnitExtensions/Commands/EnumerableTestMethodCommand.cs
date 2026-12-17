@@ -97,7 +97,7 @@ namespace UnityEngine.TestTools
 
                 if (unityContext.HasTimedOut())
                 {
-                    unityContext.CurrentResult.RecordException(new UnityTestTimeoutException(unityContext.TestCaseTimeout));
+                    unityContext.CurrentResult.RecordException(new UnityTestTimeoutException(GCStressTestCommand.ScaleTimeout(unityContext.TestCaseTimeout)));
                     yield break;
                 }
                 if (executionDone)

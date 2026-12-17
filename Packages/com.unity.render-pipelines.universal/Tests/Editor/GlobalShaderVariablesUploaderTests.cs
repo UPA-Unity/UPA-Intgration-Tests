@@ -360,6 +360,66 @@ namespace UnityEditor.Rendering.Universal.Tests
             Assert.That(uploader._TimeParameters, Is.EqualTo(expected));
         }
 
+        static Vector4 FromBits(uint x, uint y, uint z, uint w)
+        {
+            return new Vector4(BitConverter.Int32BitsToSingle(unchecked((int)x)), BitConverter.Int32BitsToSingle(unchecked((int)y)),
+                BitConverter.Int32BitsToSingle(unchecked((int)z)), BitConverter.Int32BitsToSingle(unchecked((int)w)));
+        }
+
+        static int[] Bits(Vector4 value)
+        {
+            return new[]
+            {
+                BitConverter.SingleToInt32Bits(value.x), BitConverter.SingleToInt32Bits(value.y),
+                BitConverter.SingleToInt32Bits(value.z), BitConverter.SingleToInt32Bits(value.w),
+            };
+        }
+
+        [Test]
+        public void ProbeVolumes_LooseUniforms_ReachTheirOwnPropertiesBitForBit()
+        {
+            // Two rows hold the bits of uints, which as floats are denormals (small counts) and a NaN (an all-ones mask).
+            object staged = new GlobalShaderVariablesProbeVolumes
+            {
+                _Offset_LayerCount = new Vector4(1f, 2f, 3f, 4f),
+                _MinLoadedCellInEntries_IndirectionEntryDim = new Vector4(5f, 6f, 7f, 8f),
+                _MaxLoadedCellInEntries_RcpIndirectionEntryDim = new Vector4(9f, 10f, 11f, 12f),
+                _PoolDim_MinBrickSize = new Vector4(13f, 14f, 15f, 16f),
+                _RcpPoolDim_XY = new Vector4(17f, 18f, 19f, 20f),
+                _MinEntryPos_Noise = new Vector4(21f, 22f, 23f, 24f),
+                _EntryCount_X_XY_LeakReduction = FromBits(3u, 12u, 2u, 0u),
+                _Biases_NormalizationClamp = new Vector4(25f, 26f, 27f, 28f),
+                _FrameIndex_Weights = new Vector4(29f, 30f, 31f, 32f),
+                _ProbeVolumeLayerMask = FromBits(0xFFFFFFFFu, 1u, 0x80000000u, 0x00FF00FFu),
+            };
+            var fields = typeof(GlobalShaderVariablesProbeVolumes).GetFields(BindingFlags.Public | BindingFlags.Instance);
+            var saved = new Vector4[fields.Length];
+            for (int i = 0; i < fields.Length; i++)
+                saved[i] = Shader.GetGlobalVector(fields[i].Name);
+            try
+            {
+                var uploader = CreateFlushedUploader();
+                // A value no row holds, so a row that is not pushed shows up.
+                foreach (var field in fields)
+                    Shader.SetGlobalVector(field.Name, new Vector4(-1f, -1f, -1f, -1f));
+
+                uploader._ProbeVolumes = (GlobalShaderVariablesProbeVolumes)staged;
+                uploader.Push(m_Cmd);
+                ExecuteTestCmd();
+
+                foreach (var field in fields)
+                {
+                    Assert.That(Bits(Shader.GetGlobalVector(field.Name)), Is.EqualTo(Bits((Vector4)field.GetValue(staged))),
+                        $"{field.Name} must receive its own row, bit for bit.");
+                }
+            }
+            finally
+            {
+                for (int i = 0; i < fields.Length; i++)
+                    Shader.SetGlobalVector(fields[i].Name, saved[i]);
+            }
+        }
+
         [Test]
         public void PushDefault_DiscardsLocalChanges()
         {

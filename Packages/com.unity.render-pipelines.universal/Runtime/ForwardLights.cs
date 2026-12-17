@@ -101,12 +101,9 @@ namespace UnityEngine.Rendering.Universal.Internal
 
         const string k_ZBinBufferName =  "URP Z-Bin Buffer";
         NativeArray<uint> m_ZBins;
-        GraphicsBuffer m_ZBinsBuffer;
 
         const string k_TileBufferName = "URP Tile Buffer";
         NativeArray<uint> m_TileMasks;
-        GraphicsBuffer m_TileMasksBuffer;
-        int m_TileMasksBufferWords;
 
         LightCookieManager m_LightCookieManager;
         ReflectionProbeManager m_ReflectionProbeManager;
@@ -165,7 +162,6 @@ namespace UnityEngine.Rendering.Universal.Internal
 
             if (m_UseClustering)
             {
-                CreateForwardPlusBuffers();
                 m_ReflectionProbeManager = ReflectionProbeManager.Create();
             }
 
@@ -223,27 +219,46 @@ namespace UnityEngine.Rendering.Universal.Internal
             m_AdditionalLightsLayerMasks = new float[m_MaxVisibleAdditionalLights];
         }
 
-        void CreateForwardPlusBuffers()
+        // Shared by all renderers and bound while the pipeline lives, for draws during culling such as the Terrain's tree imposters.
+        internal sealed class ClusterBuffers : IDisposable
         {
-            m_TileMasksBufferWords = UniversalRenderPipeline.maxTileWords;
+            internal GraphicsBuffer zBins { get; }
+            internal GraphicsBuffer tileMasks { get; }
 
-            if (m_UseForwardPlusStructuredBuffer)
+            internal ClusterBuffers()
             {
-                m_ZBinsBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, UniversalRenderPipeline.maxZBinWords, sizeof(uint));
-                m_TileMasksBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, UniversalRenderPipeline.maxTileWords, sizeof(uint));
-            }
-            else
-            {
-                // Constant buffers store float4s, i.e. 4 words per element.
-                m_ZBinsBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Constant, UniversalRenderPipeline.maxZBinWords / 4, UnsafeUtility.SizeOf<float4>());
-                m_TileMasksBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Constant, UniversalRenderPipeline.maxTileWords / 4, UnsafeUtility.SizeOf<float4>());
-            }
-            m_ZBinsBuffer.name = k_ZBinBufferName;
-            m_TileMasksBuffer.name = k_TileBufferName;
+                if (RenderingUtils.useStructuredBuffer)
+                {
+                    zBins = new GraphicsBuffer(GraphicsBuffer.Target.Structured, UniversalRenderPipeline.maxZBinWords, sizeof(uint));
+                    tileMasks = new GraphicsBuffer(GraphicsBuffer.Target.Structured, UniversalRenderPipeline.maxTileWords, sizeof(uint));
+                    Shader.SetGlobalBuffer(LightShaderPropertyId._ZBins, zBins);
+                    Shader.SetGlobalBuffer(LightShaderPropertyId._Tiles, tileMasks);
+                }
+                else
+                {
+                    // Constant buffers store float4s, i.e. 4 words per element.
+                    zBins = new GraphicsBuffer(GraphicsBuffer.Target.Constant, UniversalRenderPipeline.maxZBinWords / 4, UnsafeUtility.SizeOf<float4>());
+                    tileMasks = new GraphicsBuffer(GraphicsBuffer.Target.Constant, UniversalRenderPipeline.maxTileWords / 4, UnsafeUtility.SizeOf<float4>());
+                    Shader.SetGlobalConstantBuffer(LightShaderPropertyId._ZBinBuffer, zBins, 0, UniversalRenderPipeline.maxZBinWords * 4);
+                    Shader.SetGlobalConstantBuffer(LightShaderPropertyId._TileBuffer, tileMasks, 0, UniversalRenderPipeline.maxTileWords * 4);
+                }
+                zBins.name = k_ZBinBufferName;
+                tileMasks.name = k_TileBufferName;
 
-            // Uploads only cover the used words, which can be zero; GLES allocates buffer storage on the first upload.
-            ClearBuffer(m_ZBinsBuffer);
-            ClearBuffer(m_TileMasksBuffer);
+                // Uploads only cover the used words, which can be zero; GLES allocates buffer storage on the first upload.
+                ClearBuffer(zBins);
+                ClearBuffer(tileMasks);
+            }
+
+            public void Dispose()
+            {
+                Shader.SetGlobalBuffer(LightShaderPropertyId._ZBins, (GraphicsBuffer)null);
+                Shader.SetGlobalBuffer(LightShaderPropertyId._Tiles, (GraphicsBuffer)null);
+                Shader.SetGlobalConstantBuffer(LightShaderPropertyId._ZBinBuffer, (GraphicsBuffer)null, 0, 0);
+                Shader.SetGlobalConstantBuffer(LightShaderPropertyId._TileBuffer, (GraphicsBuffer)null, 0, 0);
+                zBins.Dispose();
+                tileMasks.Dispose();
+            }
         }
 
         static void ClearBuffer(GraphicsBuffer buffer)
@@ -272,8 +287,8 @@ namespace UnityEngine.Rendering.Universal.Internal
 #if VOLUMETRIC_FOG
         internal LightCookieManager lightCookieManager => m_LightCookieManager;
 
-        internal GraphicsBuffer zBinsBuffer => m_ZBinsBuffer;
-        internal GraphicsBuffer tileMasksBuffer => m_TileMasksBuffer;
+        internal GraphicsBuffer zBinsBuffer => UniversalRenderPipeline.s_ClusterBuffers.zBins;
+        internal GraphicsBuffer tileMasksBuffer => UniversalRenderPipeline.s_ClusterBuffers.tileMasks;
         internal float zBinScale => m_ZBinScale;
         internal float zBinOffset => m_ZBinOffset;
         internal int lightCount => m_LightCount;
@@ -290,7 +305,7 @@ namespace UnityEngine.Rendering.Universal.Internal
         internal Vector4[] additionalLightsVolumetricParams => m_AdditionalLightsVolumetricParams;
 
         // x = intensity multiplier, y = shadow dimmer, z = 1 - y so the shader can apply the dimmer with a single mad.
-        static Vector4 GetLightVolumetricParams(Light light)
+        internal static Vector4 GetLightVolumetricParams(Light light)
         {
 #if UNITY_EDITOR
             if (light != null && light.lightmapBakeType == LightmapBakeType.Baked)
@@ -550,13 +565,6 @@ namespace UnityEngine.Rendering.Universal.Internal
 
                 m_ReflectionProbeManager.PreSetup();
 
-                if (m_TileMasksBufferWords != UniversalRenderPipeline.maxTileWords)
-                {
-                    m_ZBinsBuffer.Dispose();
-                    m_TileMasksBuffer.Dispose();
-                    CreateForwardPlusBuffers();
-                }
-
                 Debug.Assert(!hasPendingClusteringData, "Clustering data from a previous render was never uploaded.");
                 if (hasPendingClusteringData)
                     DisposeClusteringData();
@@ -640,42 +648,6 @@ namespace UnityEngine.Rendering.Universal.Internal
             return lightData.reflectionProbeAtlas && useClustering && lightData.reflectionProbeBlending;
         }
 
-        internal struct MixedLightingKeywords
-        {
-            public bool lightmapShadowMixing;
-            public bool shadowsShadowMask;
-            public bool mixedLightingSubtractive;
-        }
-
-        internal static MixedLightingSetup ResolveMixedLightingSetup(MixedLightingSetup current, LightBakingOutput bakingOutput, LightShadows shadows)
-        {
-            if (current != MixedLightingSetup.None || bakingOutput.lightmapBakeType != LightmapBakeType.Mixed || shadows == LightShadows.None)
-                return current;
-
-            switch (bakingOutput.mixedLightingMode)
-            {
-                case MixedLightingMode.Subtractive:
-                    return MixedLightingSetup.Subtractive;
-                case MixedLightingMode.Shadowmask:
-                    return MixedLightingSetup.ShadowMask;
-                default:
-                    return current;
-            }
-        }
-
-        internal static MixedLightingKeywords GetMixedLightingKeywords(bool supportsMixedLighting, MixedLightingSetup setup, ShadowmaskMode shadowmaskMode)
-        {
-            bool isShadowMask = supportsMixedLighting && setup == MixedLightingSetup.ShadowMask;
-            bool isShadowMaskAlways = isShadowMask && shadowmaskMode == ShadowmaskMode.Shadowmask;
-            bool isSubtractive = supportsMixedLighting && setup == MixedLightingSetup.Subtractive;
-            return new MixedLightingKeywords
-            {
-                lightmapShadowMixing = isSubtractive || isShadowMaskAlways,
-                shadowsShadowMask = isShadowMask,
-                mixedLightingSubtractive = isSubtractive,
-            };
-        }
-
         internal void SetupLights(UnsafeCommandBuffer cmd, UniversalRenderingData renderingData, UniversalCameraData cameraData, UniversalLightData lightData)
         {
             int additionalLightsCount = lightData.additionalLightsCount;
@@ -688,21 +660,6 @@ namespace UnityEngine.Rendering.Universal.Internal
                     {
                         m_ReflectionProbeManager.UpdateGpuData(cameraData, CommandBufferHelpers.GetNativeCommandBuffer(cmd), ref renderingData.cullResults);
                     }
-
-                    // No clustering data when PreSetup was skipped, e.g. for offscreen depth cameras, which shade no lights.
-                    if (m_ZBins.IsCreated)
-                    {
-                        if (m_UseForwardPlusStructuredBuffer)
-                        {
-                            cmd.SetGlobalBuffer(LightShaderPropertyId._ZBins, m_ZBinsBuffer);
-                            cmd.SetGlobalBuffer(LightShaderPropertyId._Tiles, m_TileMasksBuffer);
-                        }
-                        else
-                        {
-                            cmd.SetGlobalConstantBuffer(m_ZBinsBuffer, LightShaderPropertyId._ZBinBuffer, 0, UniversalRenderPipeline.maxZBinWords * 4);
-                            cmd.SetGlobalConstantBuffer(m_TileMasksBuffer, LightShaderPropertyId._TileBuffer, 0, UniversalRenderPipeline.maxTileWords * 4);
-                        }
-                    }
                 }
 
                 SetupAdditionalLightConstants(cmd, ref renderingData.cullResults, lightData, renderingData.reuseCullingResult);
@@ -713,7 +670,8 @@ namespace UnityEngine.Rendering.Universal.Internal
                 cmd.SetKeyword(ShaderGlobalKeywords.ClusterLightLoop, m_UseClustering);
                 cmd.SetKeyword(ShaderGlobalKeywords.ForwardPlus, m_UseClustering); // Backward compatibility. Deprecated in 6.1.
 
-                var mixedLighting = GetMixedLightingKeywords(lightData.supportsMixedLighting, m_MixedLightingSetup, QualitySettings.shadowmaskMode);
+                var mixedLightingSetup = MixedLightingUtils.RequireBakedLightingData(m_MixedLightingSetup);
+                var mixedLighting = MixedLightingUtils.GetMixedLightingKeywords(lightData.supportsMixedLighting, mixedLightingSetup, QualitySettings.shadowmaskMode);
                 cmd.SetKeyword(ShaderGlobalKeywords.LightmapShadowMixing, mixedLighting.lightmapShadowMixing);
                 cmd.SetKeyword(ShaderGlobalKeywords.ShadowsShadowMask, mixedLighting.shadowsShadowMask);
                 cmd.SetKeyword(ShaderGlobalKeywords.MixedLightingSubtractive, mixedLighting.mixedLightingSubtractive); // Backward compatibility
@@ -744,12 +702,10 @@ namespace UnityEngine.Rendering.Universal.Internal
                 cmd.SetKeyword(ShaderGlobalKeywords.LightFalloffQuadratic, UniversalRenderPipeline.IsQuadraticFalloffEnabled());
                 cmd.SetKeyword(ShaderGlobalKeywords.ShadowReceiverNormalBias, ShadowUtils.IsShadowReceiverNormalBiasEnabled());
 
-                var stack = VolumeManager.instance.stack;
+                // Core's own buffer, for URP's shaders without the global constant buffer, Core's debug views and custom shaders without URP's library.
+                GetProbeVolumeInputs(cameraData, out var probeVolumeOptions, out int taaFrameIndex);
                 ProbeReferenceVolume.instance.UpdateShaderVariablesProbeVolumes(
-                    CommandBufferHelpers.GetNativeCommandBuffer(cmd),
-                    stack.GetComponent<ProbeVolumesOptions>(),
-                    cameraData.IsTemporalAAEnabled() ? Time.frameCount : 0,
-                    lightData.supportsLightLayers);
+                    CommandBufferHelpers.GetNativeCommandBuffer(cmd), probeVolumeOptions, taaFrameIndex, lightData.supportsLightLayers);
 
                 cmd.SetKeyword(ShaderGlobalKeywords.LightLayers, lightData.supportsLightLayers && !CoreUtils.IsSceneLightingDisabled(cameraData.camera));
 
@@ -811,15 +767,16 @@ namespace UnityEngine.Rendering.Universal.Internal
             // GPU work issued immediately (not recorded) by an earlier pass would still see the previous upload.
             using (new ProfilingScope(m_ProfilingSamplerFPUpload))
             {
+                var buffers = UniversalRenderPipeline.s_ClusterBuffers;
                 if (m_UseForwardPlusStructuredBuffer)
                 {
-                    m_ZBinsBuffer.SetData(m_ZBins, 0, 0, m_UsedZBinWords);
-                    m_TileMasksBuffer.SetData(m_TileMasks, 0, 0, m_UsedTileWords);
+                    buffers.zBins.SetData(m_ZBins, 0, 0, m_UsedZBinWords);
+                    buffers.tileMasks.SetData(m_TileMasks, 0, 0, m_UsedTileWords);
                 }
                 else
                 {
-                    m_ZBinsBuffer.SetData(m_ZBins.Reinterpret<float4>(UnsafeUtility.SizeOf<uint>()), 0, 0, (m_UsedZBinWords + 3) / 4);
-                    m_TileMasksBuffer.SetData(m_TileMasks.Reinterpret<float4>(UnsafeUtility.SizeOf<uint>()), 0, 0, (m_UsedTileWords + 3) / 4);
+                    buffers.zBins.SetData(m_ZBins.Reinterpret<float4>(UnsafeUtility.SizeOf<uint>()), 0, 0, (m_UsedZBinWords + 3) / 4);
+                    buffers.tileMasks.SetData(m_TileMasks.Reinterpret<float4>(UnsafeUtility.SizeOf<uint>()), 0, 0, (m_UsedTileWords + 3) / 4);
                 }
             }
 
@@ -841,10 +798,6 @@ namespace UnityEngine.Rendering.Universal.Internal
             if (m_UseClustering)
             {
                 DisposeClusteringData();
-                m_ZBinsBuffer.Dispose();
-                m_ZBinsBuffer = null;
-                m_TileMasksBuffer.Dispose();
-                m_TileMasksBuffer = null;
                 m_ReflectionProbeManager.Dispose();
             }
 
@@ -884,8 +837,15 @@ namespace UnityEngine.Rendering.Universal.Internal
         {
             var lightBakingOutput = light.bakingOutput;
             bool isSubtractive = lightBakingOutput.isBaked && lightBakingOutput.lightmapBakeType == LightmapBakeType.Mixed && lightBakingOutput.mixedLightingMode == MixedLightingMode.Subtractive;
-            m_MixedLightingSetup = ResolveMixedLightingSetup(m_MixedLightingSetup, lightBakingOutput, light.shadows);
+            m_MixedLightingSetup = MixedLightingUtils.ResolveMixedLightingSetup(m_MixedLightingSetup, lightBakingOutput, light.shadows);
             return isSubtractive;
+        }
+
+        // Core's probe volume buffer and URP's global constant buffer must hold the same values, so both take their inputs here.
+        static void GetProbeVolumeInputs(UniversalCameraData cameraData, out ProbeVolumesOptions probeVolumeOptions, out int taaFrameIndex)
+        {
+            probeVolumeOptions = VolumeManager.instance.stack.GetComponent<ProbeVolumesOptions>();
+            taaFrameIndex = cameraData.IsTemporalAAEnabled() ? Time.frameCount : 0;
         }
 
         internal void UpdateGlobalShaderVariables(GlobalShaderVariablesUploader vars, UniversalCameraData cameraData, UniversalLightData lightData)
@@ -924,7 +884,15 @@ namespace UnityEngine.Rendering.Universal.Internal
             if (supportsLightLayers)
                 vars._MainLightLayerMask = lightLayerMask;
 
-            vars._EnableProbeVolumes = ProbeReferenceVolume.instance.DataHasBeenLoaded() ? 1u : 0u;
+            bool probeVolumeDataLoaded = ProbeReferenceVolume.instance.DataHasBeenLoaded();
+            vars._EnableProbeVolumes = probeVolumeDataLoaded ? 1u : 0u;
+
+            // Without APV data the shaders skip these variables.
+            if (probeVolumeDataLoaded && UniversalRenderPipeline.IsGlobalConstantBufferSupported())
+            {
+                GetProbeVolumeInputs(cameraData, out var probeVolumeOptions, out int taaFrameIndex);
+                vars.UpdateProbeVolumes(probeVolumeOptions, taaFrameIndex, supportsLightLayers);
+            }
 
             // Additional Lights. Only the count lives here, the arrays still go out at execute time.
             vars._AdditionalLightsCount = lightData.additionalLightsCount > 0

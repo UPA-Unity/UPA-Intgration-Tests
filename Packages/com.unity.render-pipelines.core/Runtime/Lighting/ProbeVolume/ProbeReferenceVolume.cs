@@ -2250,6 +2250,12 @@ namespace UnityEngine.Rendering
 
         internal void UpdateConstantBuffer(CommandBuffer cmd, ProbeVolumeShadingParameters parameters)
         {
+            var shaderVars = ComputeShaderVariables(parameters);
+            ConstantBuffer.PushGlobal(cmd, shaderVars, m_CBShaderID);
+        }
+
+        ShaderVariablesProbeVolumes ComputeShaderVariables(in ProbeVolumeShadingParameters parameters)
+        {
             float normalBias = parameters.normalBias;
             float viewBias = parameters.viewBias;
             var leakReductionMode = parameters.leakReductionMode;
@@ -2274,12 +2280,12 @@ namespace UnityEngine.Rendering
             shaderVars._PoolDim_MinBrickSize = new Vector4(poolDim.x, poolDim.y, poolDim.z, MinBrickSize());
             shaderVars._RcpPoolDim_XY = new Vector4(1.0f / poolDim.x, 1.0f / poolDim.y, 1.0f / poolDim.z, 1.0f / (poolDim.x * poolDim.y));
             shaderVars._MinEntryPos_Noise = new Vector4(minEntry.x, minEntry.y, minEntry.z, parameters.samplingNoise);
-            shaderVars._EntryCount_X_XY_LeakReduction = new uint4((uint)indexDim.x, (uint)indexDim.x * (uint)indexDim.y, (uint)leakReductionMode, 0); // One slot available here
+            shaderVars._EntryCount_X_XY_LeakReduction = math.asfloat(new uint4((uint)indexDim.x, (uint)indexDim.x * (uint)indexDim.y, (uint)leakReductionMode, 0)); // One slot available here
             shaderVars._Biases_NormalizationClamp = new Vector4(normalBias, viewBias, parameters.reflNormalizationLowerClamp, parameters.reflNormalizationUpperClamp);
             shaderVars._FrameIndex_Weights = new Vector4(parameters.frameIndexForNoise, parameters.weight, parameters.skyOcclusionIntensity, skyDirectionWeight);
-            shaderVars._ProbeVolumeLayerMask = parameters.regionLayerMasks;
+            shaderVars._ProbeVolumeLayerMask = math.asfloat(parameters.regionLayerMasks);
 
-            ConstantBuffer.PushGlobal(cmd, shaderVars, m_CBShaderID);
+            return shaderVars;
         }
 
         void DeinitProbeReferenceVolume()

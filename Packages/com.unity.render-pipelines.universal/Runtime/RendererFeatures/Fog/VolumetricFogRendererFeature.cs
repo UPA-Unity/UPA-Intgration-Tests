@@ -67,17 +67,19 @@ namespace UnityEngine.Rendering.Universal
         GraphicsBuffer m_ZeroLightCookiesCB;
         static bool s_LoggedUnsupportedWarning;
 
+        internal static bool IsSupported() =>
+            SystemInfo.supportsComputeShaders &&
+            SystemInfo.IsFormatSupported(GraphicsFormat.R32G32_SFloat, GraphicsFormatUsage.LoadStore) &&
+            SystemInfo.IsFormatSupported(GraphicsFormat.R32G32B32A32_SFloat, GraphicsFormatUsage.LoadStore) &&
+            SystemInfo.IsFormatSupported(GraphicsFormat.R32_UInt, GraphicsFormatUsage.LoadStore) &&
+            SystemInfo.IsFormatSupported(GraphicsFormat.R16G16B16A16_SFloat, GraphicsFormatUsage.LoadStore);
+
         public override void Create()
         {
             if (!GraphicsSettings.TryGetRenderPipelineSettings<VolumetricFogResources>(out _))
                 return;
 
-            bool supported = SystemInfo.supportsComputeShaders &&
-                SystemInfo.IsFormatSupported(GraphicsFormat.R32G32_SFloat, GraphicsFormatUsage.LoadStore) &&
-                SystemInfo.IsFormatSupported(GraphicsFormat.R32G32B32A32_SFloat, GraphicsFormatUsage.LoadStore) &&
-                SystemInfo.IsFormatSupported(GraphicsFormat.R32_UInt, GraphicsFormatUsage.LoadStore) &&
-                SystemInfo.IsFormatSupported(GraphicsFormat.R16G16B16A16_SFloat, GraphicsFormatUsage.LoadStore);
-            if (!supported)
+            if (!IsSupported())
             {
                 if (!s_LoggedUnsupportedWarning)
                 {

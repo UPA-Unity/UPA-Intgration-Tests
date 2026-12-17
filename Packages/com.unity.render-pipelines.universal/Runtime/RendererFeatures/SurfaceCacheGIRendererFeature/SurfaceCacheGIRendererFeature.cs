@@ -143,9 +143,70 @@ namespace UnityEngine.Rendering.Universal
             return false;
         }
 
-        internal static bool HasSupportedRayTracingBackend()
+        static bool? s_ShadersSupportedOnCurrentDevice;
+
+        // A compute shader excluded from the active graphics API (e.g. by #pragma only_renderers) has no kernels.
+        // Not IsSupported: it needs a variant for the current keywords, and logs an error when there is none.
+        internal static bool AreShadersSupportedOnCurrentDevice()
         {
-            return TryGetSupportedRayTracingBackend(out _);
+            if (s_ShadersSupportedOnCurrentDevice.HasValue)
+                return s_ShadersSupportedOnCurrentDevice.Value;
+
+            var coreRp = GraphicsSettings.GetRenderPipelineSettings<Rendering.SurfaceCacheRenderPipelineResourceSet>();
+            var urp = GraphicsSettings.GetRenderPipelineSettings<SurfaceCacheRenderPipelineResourceSet>();
+            if (coreRp == null || urp == null)
+                return false;
+
+            (ComputeShader shader, string kernelName)[] kernels =
+            {
+                (coreRp.globalProbeShader, "Update"),
+                (coreRp.scrollingShader, "Scroll"),
+                (coreRp.evictionShader, "Evict"),
+                (coreRp.patchAllocationShader, "Allocate"),
+                (coreRp.spatialFilteringShader, "FilterSpatially"),
+                (coreRp.temporalFilteringShader, "FilterTemporally"),
+                (coreRp.defragShader, "Defrag"),
+                (coreRp.estimationShader, "EstimateCompute"),
+                (coreRp.punctualLightSamplingShader, "SamplePunctualLightsCompute"),
+                (coreRp.emissiveTriangleAdditionComputeShader, "Add"),
+                (coreRp.emissiveTriangleRemovalComputeShader, "Remove"),
+                (urp.allocationShader, "AllocateMono"),
+                (urp.flatNormalResolutionShader, "ResolveFlatNormalsMono"),
+                (urp.screenResolveLookupShader, "LookupMono"),
+                (urp.screenResolveUpsamplingShader, "UpsampleMono"),
+                (urp.screenResolveDenoisingShader, "DenoiseMono"),
+                (urp.debugShader, "VisualizeMonoCompute"),
+            };
+
+            // Not cached while a shader is missing, as it may still be importing.
+            foreach (var kernel in kernels)
+            {
+                if (kernel.shader == null)
+                    return false;
+            }
+
+            bool supported = true;
+            foreach (var kernel in kernels)
+            {
+                if (!kernel.shader.HasKernel(kernel.kernelName))
+                {
+                    supported = false;
+                    break;
+                }
+            }
+
+            s_ShadersSupportedOnCurrentDevice = supported;
+            return supported;
+        }
+
+        internal static void ClearShaderSupportCache()
+        {
+            s_ShadersSupportedOnCurrentDevice = null;
+        }
+
+        internal static bool IsSupportedOnCurrentDevice()
+        {
+            return AreShadersSupportedOnCurrentDevice() && TryGetSupportedRayTracingBackend(out _);
         }
 
         internal static bool IsEligibleCamera(Camera camera)
@@ -369,7 +430,6 @@ namespace UnityEngine.Rendering.Universal
 #if !DYNAMIC_AMBIENT_PROBE
                 internal CubemapRender EnvironmentCapture;
                 internal uint EnvCubemapResolution;
-                internal float EnvIntensityMultiplier;
                 internal Light Sun;
                 internal Matrix4x4 RestoreViewMatrix;
                 internal Matrix4x4 RestoreProjectionMatrix;
@@ -452,7 +512,6 @@ namespace UnityEngine.Rendering.Universal
 #if !DYNAMIC_AMBIENT_PROBE
                     passData.EnvironmentCapture = _environmentCapture;
                     passData.EnvCubemapResolution = _environmentCubemapResolution;
-                    passData.EnvIntensityMultiplier = envIntensityMultiplier;
                     passData.Sun = RenderSettings.sun;
                     passData.RestoreProjectionMatrix = cameraData.GetProjectionMatrix();
                     passData.RestoreViewMatrix = cameraData.GetViewMatrix();
@@ -472,7 +531,7 @@ namespace UnityEngine.Rendering.Universal
                 data.World.Commit(cmd, ref data.Pass._worldUpdateScratch);
 #if !DYNAMIC_AMBIENT_PROBE
                 data.EnvironmentCapture.Update(cmd, data.Sun, (int)data.EnvCubemapResolution, out bool viewAndProjectionMatricesChanged);
-                data.World.SetEnvironment(data.EnvironmentCapture.GetCubemap(), data.EnvironmentCapture.Hash, data.EnvIntensityMultiplier);
+                data.World.SetEnvironment(data.EnvironmentCapture.GetCubemap(), data.EnvironmentCapture.Hash, data.World.GetEnvironmentIntensityMultiplier());
                 if (viewAndProjectionMatricesChanged)
                 {
                     cmd.SetViewProjectionMatrices(data.RestoreViewMatrix, data.RestoreProjectionMatrix);
@@ -1684,6 +1743,9 @@ namespace UnityEngine.Rendering.Universal
             if (HasInvalidEditorConfiguration())
                 return;
 #endif
+
+            if (!AreShadersSupportedOnCurrentDevice())
+                return;
 
             if (!TryGetSupportedRayTracingBackend(out var rtBackend))
                 return;

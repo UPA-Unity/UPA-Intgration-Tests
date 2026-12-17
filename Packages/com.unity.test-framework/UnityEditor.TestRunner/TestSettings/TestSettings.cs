@@ -66,8 +66,10 @@ namespace UnityEditor.TestTools.TestRunner
                 {
                     if (Enum.IsDefined(typeof(ApiCompatibilityLevel), implementation.Value))
                     {
+#pragma warning disable CS0618
                         PlayerSettings.SetApiCompatibilityLevel(NamedBuildTarget.FromBuildTargetGroup(EditorUserBuildSettings.activeBuildTargetGroup),
                             implementation.Value);
+#pragma warning restore CS0618
                     }
                 }),
 #else

@@ -145,6 +145,16 @@ CBUFFER_START(GlobalShaderVariables)
     // to half3(0, 0, NEAR_PLANE), which avoids branching since ComputeCascadeIndex can return MAX_SHADOW_CASCADES.
     // The rows above add up to a multiple of 64 bytes, so each cascade matrix fills one cache line.
     float4x4 _MainLightWorldToShadow[MAX_SHADOW_CASCADES + 1];
+    // Adaptive Probe Volumes, Core's members. The padding keeps the next matrices on 64 byte lines.
+#if defined(URP_GLOBAL_CONSTANT_BUFFER_ACTIVE)
+// Include guard of the generated file: already set, the include below would add nothing.
+#if defined(SHADERVARIABLESPROBEVOLUMES_CS_HLSL)
+#error "Include Core's ProbeVolume.hlsl after URP's Core.hlsl, which declares the probe volume variables."
+#endif
+#include "Packages/com.unity.render-pipelines.core/Runtime/Lighting/ProbeVolume/ShaderVariablesProbeVolumes.cs.hlsl"
+    float4 _URPPadding5;
+    float4 _URPPadding6;
+#endif
     // Main Light cookie
     float4x4 _MainLightWorldToLight;
     // Motion Vectors, non jittered. Declared unconditionally so the offsets stay fixed.
@@ -160,6 +170,9 @@ CBUFFER_START(GlobalShaderVariables)
     // float4 _URPDummy2D;
 #if defined(URP_GLOBAL_CONSTANT_BUFFER_ACTIVE)
 CBUFFER_END
+
+// Core's ProbeVolume.hlsl then declares no constant buffer of its own.
+#define UNITY_PROBE_VOLUMES_VARIABLES_PROVIDED
 #endif
 
 // The unity_DOTSInstanceGlobalValues of DOTS instancing, see UnityDOTSInstancing.hlsl.

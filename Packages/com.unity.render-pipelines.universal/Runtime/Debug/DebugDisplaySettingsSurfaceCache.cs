@@ -1,6 +1,7 @@
 #if SURFACE_CACHE_SUPPORTED || UNITY_EDITOR
 
 using System;
+using System.Globalization;
 using Unity.RenderPipelines.Core.Runtime.Shared;
 using UnityEngine.PathTracing.Core;
 using NameAndTooltip = UnityEngine.Rendering.DebugUI.Widget.NameAndTooltip;
@@ -261,7 +262,7 @@ namespace UnityEngine.Rendering.Universal
 
             internal static string FormatCount(int count)
             {
-                return SurfaceCacheEntityChangeBridge.IsConsumerPresent ? count.ToString("N0") : "-";
+                return SurfaceCacheEntityChangeBridge.IsConsumerPresent ? count.ToString(CultureInfo.InvariantCulture) : "-";
             }
 
             internal static string FormatCountWithShare(int count, int total)
@@ -270,7 +271,7 @@ namespace UnityEngine.Rendering.Universal
                     return "-";
 
                 float percentage = total > 0 ? 100.0f * count / total : 0.0f;
-                return $"{count:N0} ({percentage:F1}%)";
+                return count.ToString(CultureInfo.InvariantCulture) + " (" + percentage.ToString("F1", CultureInfo.InvariantCulture) + "%)";
             }
 
             internal static DebugUI.Widget CreateWorldRenderingLayerMask(DebugDisplaySettingsSurfaceCache data)

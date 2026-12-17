@@ -2,6 +2,8 @@
 #define ENABLE_RENDERING_DEBUGGER_UI
 #endif
 #if ENABLE_RENDERING_DEBUGGER_UI
+using System;
+using System.Globalization;
 using NUnit.Framework;
 using UnityEngine.Rendering;
 
@@ -110,6 +112,40 @@ namespace UnityEditor.Rendering.Tests
         {
             var field = new DebugUI.FloatField { min = () => 10f, max = () => 20f };
             return field.ValidateValue(value);
+        }
+
+        // UUM-166718
+        [TestCase(null, 101.01f, ExpectedResult = "101.01")]
+        [TestCase("{0:F2}ms", 1.5f, ExpectedResult = "1.50ms")]
+        public string Value_FormatString_UsesInvariantCulture(string formatString, object value)
+        {
+            var widget = new DebugUI.Value { formatString = formatString };
+            return FormatWithDecimalCommaCulture(() => widget.FormatString(value));
+        }
+
+        // UUM-166718
+        [Test]
+        public void ProgressBarValue_FormatString_UsesInvariantCulture()
+        {
+            var widget = new DebugUI.ProgressBarValue { min = 0f, max = 2f };
+            Assert.AreEqual("62.5%", FormatWithDecimalCommaCulture(() => widget.FormatString(1.25f)));
+        }
+
+        static string FormatWithDecimalCommaCulture(Func<string> format)
+        {
+            var decimalCommaCulture = new CultureInfo("de-DE");
+            Assume.That(decimalCommaCulture.NumberFormat.NumberDecimalSeparator, Is.EqualTo(","));
+
+            var previousCulture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = decimalCommaCulture;
+            try
+            {
+                return format();
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+            }
         }
     }
 }

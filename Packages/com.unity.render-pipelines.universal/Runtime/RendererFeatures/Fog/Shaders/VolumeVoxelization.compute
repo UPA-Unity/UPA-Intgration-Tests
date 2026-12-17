@@ -173,7 +173,7 @@ void VoxelizeFogVolumes(uint3 dispatchThreadId : SV_DispatchThreadID)
     float3 cameraOffset = _CameraPositionWS.xyz - fogVolume.center.xyz;
     float3 originLS = float3(dot(cameraOffset, fogVolume.axisX.xyz), dot(cameraOffset, fogVolume.axisY.xyz), dot(cameraOffset, fogVolume.axisZ.xyz));
     float3 dirLS = float3(dot(unitPlaneHit, fogVolume.axisX.xyz), dot(unitPlaneHit, fogVolume.axisY.xyz), dot(unitPlaneHit, fogVolume.axisZ.xyz));
-    float3 rcpDirLS = rcp(abs(dirLS) < 1e-8 ? float3(1e-8, 1e-8, 1e-8) : dirLS);
+    float3 rcpDirLS = rcp(lerp(dirLS, 1e-8, abs(dirLS) < 1e-8));
     // Clip the ray to the box, as view depths, ending at the column's last knot.
     float3 slabA = (-1 - originLS) * rcpDirLS;
     float3 slabB = (1 - originLS) * rcpDirLS;

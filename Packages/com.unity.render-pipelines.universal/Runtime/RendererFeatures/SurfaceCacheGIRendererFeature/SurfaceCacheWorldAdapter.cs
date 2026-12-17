@@ -641,7 +641,7 @@ namespace UnityEngine.Rendering.Universal
                 bool isInWorld = isRegistered && _inWorld[slot];
 
                 var mesh = source.Mesh;
-                bool shouldBeRegistered = source.Visible && mesh != null && mesh.vertexCount != 0;
+                bool shouldBeRegistered = source.Visible && mesh != null && HasTriangles(mesh, source.MeshLod);
                 bool matchesWorldFilter = (source.RenderingLayerMask & renderingLayerMaskFilter) != 0;
                 bool shouldBeInWorld = shouldBeRegistered && matchesWorldFilter;
 
@@ -812,7 +812,7 @@ namespace UnityEngine.Rendering.Universal
             void AddToWorld(int slot, in TSource source, Mesh mesh, SharedMaterialSet sharedMaterials, SurfaceCacheWorld world)
             {
                 Debug.Assert(!_inWorld[slot]);
-                Debug.Assert(mesh != null && mesh.vertexCount != 0);
+                Debug.Assert(mesh != null && HasTriangles(mesh, source.MeshLod));
 
                 Debug.Assert(_materialScratch.Count == 0);
                 var inputMats = source.GetMaterials(_materialScratch, mesh.subMeshCount);
@@ -860,7 +860,7 @@ namespace UnityEngine.Rendering.Universal
                     return;
                 }
 
-                Debug.Assert(mesh != null && mesh.vertexCount != 0);
+                Debug.Assert(mesh != null && HasTriangles(mesh, source.MeshLod));
                 Debug.Assert(_materialScratch.Count == 0);
                 var inputMats = source.GetMaterials(_materialScratch, mesh.subMeshCount);
 
@@ -1193,6 +1193,20 @@ namespace UnityEngine.Rendering.Universal
         static int ResolveMeshLod(Mesh mesh, int requestedMeshLod)
         {
             return Mathf.Clamp(requestedMeshLod, 0, mesh.lodCount - 1);
+        }
+
+        static bool HasTriangles(Mesh mesh, int requestedMeshLod)
+        {
+            if (mesh.vertexCount == 0)
+                return false;
+
+            int meshLod = ResolveMeshLod(mesh, requestedMeshLod);
+            for (int i = 0; i < mesh.subMeshCount; i++)
+            {
+                if (mesh.GetIndexCount(i, meshLod) != 0)
+                    return true;
+            }
+            return false;
         }
 
 #if ENABLE_TERRAIN_MODULE

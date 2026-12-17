@@ -67,6 +67,8 @@ namespace UnityEngine.Rendering.Tests
         [TestCase(RenderTextureMemoryless.Depth)]
         public void CameraRendersIntoMemorylessMSAATarget(RenderTextureMemoryless memorylessMode)
         {
+            IgnoreMemorylessMSAAOnUgkD3D12(memorylessMode);
+
             m_Target = new RenderTexture(k_Size, k_Size, 24, RenderTextureFormat.ARGB32)
             {
                 antiAliasing = 4,
@@ -94,6 +96,14 @@ namespace UnityEngine.Rendering.Tests
             m_Readback.Apply();
 
             Assert.AreEqual(new Color32(0, 0, 255, 255), (Color32)m_Readback.GetPixel(0, 0));
+        }
+
+        static void IgnoreMemorylessMSAAOnUgkD3D12(RenderTextureMemoryless memorylessMode)
+        {
+            if ((memorylessMode & RenderTextureMemoryless.MSAA) != 0
+                && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12
+                && System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg.Equals("-force-ugk", System.StringComparison.OrdinalIgnoreCase)))
+                Assert.Ignore("https://jira.unity3d.com/browse/UUM-167083");
         }
     }
 }

@@ -266,6 +266,7 @@ namespace UnityEngine.Rendering
 #endif
                     setter(validValue);
                     onValueChanged?.Invoke(this, validValue);
+                    onFieldValueChanged?.Invoke();
                 }
             }
         }

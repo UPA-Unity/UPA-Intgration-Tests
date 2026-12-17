@@ -21,8 +21,6 @@ namespace UnityEditor.PathTracing.LightBakerBridge
             library.DirectStochasticLightShader = LoadKernel("Shaders/LightmapDirectStochasticLightIntegration.compute", "Accumulate", backend);
             library.DirectBRDFAccumulationShader = LoadKernel("Shaders/LightmapDirectBRDFIntegration.compute", "Accumulate", backend);
             library.DirectDirectionalAndEnvironmentShader = LoadKernel("Shaders/LightmapDirectDirectionalAndEnvironmentIntegration.compute", "Accumulate", backend);
-            library.AOAccumulationShader = LoadKernel("Shaders/LightmapAOIntegration.compute", "Accumulate", backend);
-            library.ValidityAccumulationShader = LoadKernel("Shaders/LightmapValidityIntegration.compute", "Accumulate", backend);
             library.IndirectAccumulationShader = LoadKernel("Shaders/LightmapIndirectIntegration.compute", "Accumulate", backend);
             library.ShadowMaskAccumulationShader = LoadKernel("Shaders/LightmapShadowMaskIntegration.compute", "Accumulate", backend);
             library.GBufferDebugShader = LoadKernel("Shaders/LightmapGBufferDebug.compute", "Accumulate", backend);

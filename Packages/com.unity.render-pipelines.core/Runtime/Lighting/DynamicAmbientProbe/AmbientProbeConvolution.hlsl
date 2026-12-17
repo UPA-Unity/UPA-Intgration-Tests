@@ -6,6 +6,7 @@
 
 static const uint kAmbientProbeSHCoefficientCount = 9;
 #define AMBIENT_PROBE_PACKED_FLOAT4_COUNT 7
+#define AMBIENT_PROBE_PACKED_ROW_COUNT 2
 static const uint kAmbientProbePackedFloat4Count = AMBIENT_PROBE_PACKED_FLOAT4_COUNT;
 static const uint kAmbientProbeCubemapFaceCount = 6;
 
@@ -35,13 +36,13 @@ float4 PackCoefficient(uint packedIdx, float3 sh[kAmbientProbeSHCoefficientCount
 {
     if (packedIdx < 3)
     {
-        uint c = packedIdx;
-        return float4(sh[3][c], sh[1][c], sh[2][c], sh[0][c] - sh[6][c]);
+        uint channel = packedIdx;
+        return float4(sh[3][channel], sh[1][channel], sh[2][channel], sh[0][channel] - sh[6][channel]);
     }
     else if (packedIdx < 6)
     {
-        uint c = packedIdx - 3;
-        return float4(sh[4][c], sh[5][c], sh[6][c] * 3.0f, sh[7][c]);
+        uint channel = packedIdx - 3;
+        return float4(sh[4][channel], sh[5][channel], sh[6][channel] * 3.0f, sh[7][channel]);
     }
     else
     {

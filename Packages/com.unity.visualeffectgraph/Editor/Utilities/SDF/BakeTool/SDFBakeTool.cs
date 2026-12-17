@@ -6,6 +6,7 @@ using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
 using UnityEngine.VFX.SDF;
+using UnityEditor.UIElements;
 
 
 namespace UnityEditor.VFX.SDF

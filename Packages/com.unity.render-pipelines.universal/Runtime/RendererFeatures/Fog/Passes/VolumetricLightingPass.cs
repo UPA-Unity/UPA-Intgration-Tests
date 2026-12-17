@@ -142,6 +142,116 @@ namespace UnityEngine.Rendering.Universal
             m_EmptyLocalTaps = null;
         }
 
+        // Convolve the sky ambient probe with the Cornette-Shanks phase, packed for SampleSH9
+        internal static void ConvolveAmbientProbeWithPhase(SphericalHarmonicsL2 sh, float anisotropy, bool divideBakedOutputByPI, Vector4[] phaseAmbientSH)
+        {
+            // Undo the cosine rescaling
+            // -------------------------
+            // RenderSettings.ambientProbe  stores each coefficient pre-multiplied by
+            // SphericalHarmonicsL2::kNormalizationConstants, which fold the SH basis
+            // constants and the clamped-cosine (irradiance) kernel into the coefficients.
+            // Undo this before convolving with the phase function.
+            float fC0 = 0.2820947918f, fC1 = 0.3257350079f;
+            float fC2 = 0.2731371076f, fC3 = 0.0788478913f, fC4 = 0.1365685538f;
+            sh *= divideBakedOutputByPI ? 1.0f : 1.0f / Mathf.PI;
+            for (int c = 0; c < 3; c++)
+            {
+                sh[c, 0] /= fC0;
+                sh[c, 1] /= -fC1; sh[c, 2] /= fC1; sh[c, 3] /= -fC1;
+                sh[c, 4] /= fC2; sh[c, 5] /= -fC2; sh[c, 6] /= fC3; sh[c, 7] /= -fC2; sh[c, 8] /= fC4;
+            }
+
+            // Cornette-Shanks zonal harmonics
+            // -------------------------------
+            // A zonal harmonic is just an SH function that is rotationally symmetric about
+            // an axis. A phase function only depends on the angle between two directions,
+            // e.g. an incoming light direction and the view direction, i.e. p(cosθ). So it
+            // is rotationally symmetric, and thus a good fit for zonal harmonics.
+            float g = anisotropy;
+            float g2 = g * g;
+            float zh0 = 0.282095f;
+            float zh1 = 0.293162f * g * (4.0f + g2) / (2.0f + g2);
+            float zh2 = (0.126157f + 1.44179f * g2 + 0.324403f * g2 * g2) / (2.0f + g2);
+
+            // Convolution of the ambient SH and the phase ZH
+            // ----------------------------------------------
+            // According to Peter-Pike Sloan's "Stupid Spherical Harmonics Tricks" (page 6),
+            // an SH can be convolved with a circularly symmetric function like a ZH using
+            // the formula:
+            // convolved_sh_{m, l} = sqrt(4π/(2l + 1)) * zh_l * sh_{m, l}
+            float p0 = Mathf.Sqrt(4.0f * Mathf.PI) * zh0;        // When l = 0
+            float p1 = Mathf.Sqrt(4.0f * Mathf.PI / 3.0f) * zh1; // When l = 1
+            float p2 = Mathf.Sqrt(4.0f * Mathf.PI / 5.0f) * zh2; // When l = 2
+            // Convolve across R, G, B channels, given by c = 0, c = 1, c = 2 respectively.
+            for (int c = 0; c < 3; c++)
+            {
+                // m = 0 band
+                sh[c, 0] *= p0;
+                // m = 1 band
+                sh[c, 1] *= p1; sh[c, 2] *= p1; sh[c, 3] *= p1;
+                // m = 2 band
+                sh[c, 4] *= p2; sh[c, 5] *= p2; sh[c, 6] *= p2; sh[c, 7] *= p2; sh[c, 8] *= p2;
+            }
+
+            // Premultiply by the SH basis constants
+            // --------------------------------------
+            // Evaluating an SH means summing coefficient_{l,m} * basisFunction_{l,m}(dir) over
+            // the 9 terms (band l = 0..2, order m = -l..l). Each basis function is a
+            // polynomial in the direction scaled by a fixed normalization constant. To keep
+            // per-pixel evaluation cheap, SampleSH9 drops those constants and evaluates the
+            // bare polynomials, so we have to fold the constants into the coefficients here
+            // instead. The signs come from the canonical SH convention that
+            // RenderSettings.ambientProbe uses; without them SampleSH9 reads back a probe that
+            // is both wrongly scaled and has some directional terms flipped.
+            float k0 = 0.2820947918f, k1 = 0.4886025119f;
+            float k2 = 1.0925484306f, k3 = 0.3153915653f, k4 = 0.5462742153f;
+            for (int c = 0; c < 3; c++)
+            {
+                sh[c, 0] *= k0;
+                sh[c, 1] *= -k1; sh[c, 2] *= k1; sh[c, 3] *= -k1;
+                sh[c, 4] *= k2; sh[c, 5] *= -k2; sh[c, 6] *= k3; sh[c, 7] *= -k2; sh[c, 8] *= k4;
+            }
+
+            // Pack into { x, y, z, DC } order for SampleSH9
+            // ---------------------------------------------
+            for (int c = 0; c < 3; c++)
+            {
+                phaseAmbientSH[c] = new Vector4(sh[c, 3], sh[c, 1], sh[c, 2], sh[c, 0] - sh[c, 6]);
+                phaseAmbientSH[3 + c] = new Vector4(sh[c, 4], sh[c, 5], sh[c, 6] * 3.0f, sh[c, 7]);
+            }
+            phaseAmbientSH[6] = new Vector4(sh[0, 8], sh[1, 8], sh[2, 8], 1.0f);
+        }
+
+        // Integral look-up table of the Cornette-Shanks phase function over the angle from -π/2
+        internal static void ComputePhaseIntegralTable(float anisotropy, Vector4[] phaseIntegralTable)
+        {
+            float g = anisotropy;
+            double phaseConstant = 3.0 / (8.0 * Math.PI) * (1.0 - g * g) / (2.0 + g * g);
+            double entrySpacing = Math.PI / (kPhaseIntegralTableSize - 1);
+            double substep = entrySpacing / kPhaseIntegralSubsteps;
+            double phaseIntegral = 0.0;
+            for (int i = 0; i < kPhaseIntegralTableSize - 1; ++i)
+            {
+                // Simpson's rule between entries i and i + 1
+                double phaseSum = 0.0;
+                for (int j = 0; j <= kPhaseIntegralSubsteps; ++j)
+                {
+                    double theta = -0.5 * Math.PI + i * entrySpacing + j * substep;
+                    double cosScattering = -Math.Sin(theta);
+                    double phase = phaseConstant * (1.0 + cosScattering * cosScattering)
+                        / Math.Pow(Math.Max(1.0 + g * g - 2.0 * g * cosScattering, 1e-12), 1.5);
+                    double weight = (j == 0 || j == kPhaseIntegralSubsteps) ? 1.0 : (j % 2 == 1 ? 4.0 : 2.0);
+                    phaseSum += weight * phase;
+                }
+
+                // Two segments per vector, each as the integral at its start and its increase to its end
+                double segmentIntegral = phaseSum * substep / 3.0;
+                phaseIntegralTable[i / 2][2 * (i % 2)] = (float)phaseIntegral;
+                phaseIntegralTable[i / 2][2 * (i % 2) + 1] = (float)segmentIntegral;
+                phaseIntegral += segmentIntegral;
+            }
+        }
+
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
             if (m_Shader == null)
@@ -227,118 +337,16 @@ namespace UnityEngine.Rendering.Universal
 
                 // Integral look-up table of the Cornette-Shanks phase function
                 {
-                    float g = fogData.fogAnisotropy;
-                    if (g != m_PhaseIntegralTableAnisotropy)
+                    if (fogData.fogAnisotropy != m_PhaseIntegralTableAnisotropy)
                     {
-                        m_PhaseIntegralTableAnisotropy = g;
-                        double phaseConstant = 3.0 / (8.0 * Math.PI) * (1.0 - g * g) / (2.0 + g * g);
-                        double entrySpacing = Math.PI / (kPhaseIntegralTableSize - 1);
-                        double substep = entrySpacing / kPhaseIntegralSubsteps;
-                        double phaseIntegral = 0.0;
-                        for (int i = 0; i < kPhaseIntegralTableSize - 1; ++i)
-                        {
-                            // Simpson's rule between entries i and i + 1
-                            double phaseSum = 0.0;
-                            for (int j = 0; j <= kPhaseIntegralSubsteps; ++j)
-                            {
-                                double theta = -0.5 * Math.PI + i * entrySpacing + j * substep;
-                                double cosScattering = -Math.Sin(theta);
-                                double phase = phaseConstant * (1.0 + cosScattering * cosScattering)
-                                    / Math.Pow(Math.Max(1.0 + g * g - 2.0 * g * cosScattering, 1e-12), 1.5);
-                                double weight = (j == 0 || j == kPhaseIntegralSubsteps) ? 1.0 : (j % 2 == 1 ? 4.0 : 2.0);
-                                phaseSum += weight * phase;
-                            }
-
-                            // Two segments per vector, each as the integral at its start and its increase to its end
-                            double segmentIntegral = phaseSum * substep / 3.0;
-                            m_PhaseIntegralTable[i / 2][2 * (i % 2)] = (float)phaseIntegral;
-                            m_PhaseIntegralTable[i / 2][2 * (i % 2) + 1] = (float)segmentIntegral;
-                            phaseIntegral += segmentIntegral;
-                        }
+                        m_PhaseIntegralTableAnisotropy = fogData.fogAnisotropy;
+                        ComputePhaseIntegralTable(fogData.fogAnisotropy, m_PhaseIntegralTable);
                     }
                     passData.phaseIntegralTable = m_PhaseIntegralTable;
                 }
 
-                // Convolve the sky ambient probe with the Cornette-Shanks phase
-                {
-                    var sh = RenderSettings.ambientProbe;
-
-                    // Undo the cosine rescaling
-                    // -------------------------
-                    // RenderSettings.ambientProbe  stores each coefficient pre-multiplied by
-                    // SphericalHarmonicsL2::kNormalizationConstants, which fold the SH basis
-                    // constants and the clamped-cosine (irradiance) kernel into the coefficients.
-                    // Undo this before convolving with the phase function.
-                    float fC0 = 0.2820947918f, fC1 = 0.3257350079f;
-                    float fC2 = 0.2731371076f, fC3 = 0.0788478913f, fC4 = 0.1365685538f;
-                    sh *= SupportedRenderingFeatures.active.divideBakedOutputByPI ? 1.0f : 1.0f / Mathf.PI;
-                    for (int c = 0; c < 3; c++)
-                    {
-                        sh[c, 0] /= fC0;
-                        sh[c, 1] /= -fC1; sh[c, 2] /= fC1; sh[c, 3] /= -fC1;
-                        sh[c, 4] /= fC2; sh[c, 5] /= -fC2; sh[c, 6] /= fC3; sh[c, 7] /= -fC2; sh[c, 8] /= fC4;
-                    }
-
-                    // Cornette-Shanks zonal harmonics
-                    // -------------------------------
-                    // A zonal harmonic is just an SH function that is rotationally symmetric about
-                    // an axis. A phase function only depends on the angle between two directions,
-                    // e.g. an incoming light direction and the view direction, i.e. p(cosθ). So it
-                    // is rotationally symmetric, and thus a good fit for zonal harmonics.
-                    float g = fogData.fogAnisotropy;
-                    float g2 = g * g;
-                    float zh0 = 0.282095f;
-                    float zh1 = 0.293162f * g * (4.0f + g2) / (2.0f + g2);
-                    float zh2 = (0.126157f + 1.44179f * g2 + 0.324403f * g2 * g2) / (2.0f + g2);
-
-                    // Convolution of the ambient SH and the phase ZH
-                    // ----------------------------------------------
-                    // According to Peter-Pike Sloan's "Stupid Spherical Harmonics Tricks" (page 6),
-                    // an SH can be convolved with a circularly symmetric function like a ZH using
-                    // the formula:
-                    // convolved_sh_{m, l} = sqrt(4π/(2l + 1)) * zh_l * sh_{m, l}
-                    float p0 = Mathf.Sqrt(4.0f * Mathf.PI) * zh0;        // When l = 0
-                    float p1 = Mathf.Sqrt(4.0f * Mathf.PI / 3.0f) * zh1; // When l = 1
-                    float p2 = Mathf.Sqrt(4.0f * Mathf.PI / 5.0f) * zh2; // When l = 2
-                    // Convolve across R, G, B channels, given by c = 0, c = 1, c = 2 respectively.
-                    for (int c = 0; c < 3; c++)
-                    {
-                        // m = 0 band
-                        sh[c, 0] *= p0;
-                        // m = 1 band
-                        sh[c, 1] *= p1; sh[c, 2] *= p1; sh[c, 3] *= p1;
-                        // m = 2 band
-                        sh[c, 4] *= p2; sh[c, 5] *= p2; sh[c, 6] *= p2; sh[c, 7] *= p2; sh[c, 8] *= p2;
-                    }
-
-                    // Premultiply by the SH basis constants
-                    // --------------------------------------
-                    // Evaluating an SH means summing coefficient_{l,m} * basisFunction_{l,m}(dir) over
-                    // the 9 terms (band l = 0..2, order m = -l..l). Each basis function is a
-                    // polynomial in the direction scaled by a fixed normalization constant. To keep
-                    // per-pixel evaluation cheap, SampleSH9 drops those constants and evaluates the
-                    // bare polynomials, so we have to fold the constants into the coefficients here
-                    // instead. The signs come from the canonical SH convention that
-                    // RenderSettings.ambientProbe uses; without them SampleSH9 reads back a probe that
-                    // is both wrongly scaled and has some directional terms flipped.
-                    float k0 = 0.2820947918f, k1 = 0.4886025119f;
-                    float k2 = 1.0925484306f, k3 = 0.3153915653f, k4 = 0.5462742153f;
-                    for (int c = 0; c < 3; c++)
-                    {
-                        sh[c, 0] *= k0;
-                        sh[c, 1] *= -k1; sh[c, 2] *= k1; sh[c, 3] *= -k1;
-                        sh[c, 4] *= k2; sh[c, 5] *= -k2; sh[c, 6] *= k3; sh[c, 7] *= -k2; sh[c, 8] *= k4;
-                    }
-
-                    // Pack into { x, y, z, DC } order for SampleSH9
-                    // ---------------------------------------------
-                    for (int c = 0; c < 3; c++)
-                    {
-                        passData.phaseAmbientSH[c] = new Vector4(sh[c, 3], sh[c, 1], sh[c, 2], sh[c, 0] - sh[c, 6]);
-                        passData.phaseAmbientSH[3 + c] = new Vector4(sh[c, 4], sh[c, 5], sh[c, 6] * 3.0f, sh[c, 7]);
-                    }
-                    passData.phaseAmbientSH[6] = new Vector4(sh[0, 8], sh[1, 8], sh[2, 8], 1.0f);
-                }
+                ConvolveAmbientProbeWithPhase(RenderSettings.ambientProbe, fogData.fogAnisotropy,
+                    SupportedRenderingFeatures.active.divideBakedOutputByPI, passData.phaseAmbientSH);
 
                 passData.cameraNearPlane = camera.nearClipPlane;
 

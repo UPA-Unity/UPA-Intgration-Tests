@@ -50,6 +50,12 @@ namespace UnityEngine.Rendering.Universal
 #if URP_SHADOW_CACHING
         internal DebugDisplaySettingsShadowCaching shadowCachingSettings { get; private set; }
 #endif
+#if DYNAMIC_AMBIENT_PROBE
+        /// <summary>
+        /// Environment probe debug settings.
+        /// </summary>
+        internal DebugDisplaySettingsEnvironmentProbe environmentProbeSettings { get; private set; }
+#endif
 
 #if SCREEN_SPACE_CONTACT_SHADOWS
         /// <summary>
@@ -136,6 +142,9 @@ namespace UnityEngine.Rendering.Universal
             screenSpaceReflectionSettings = Add(DebugDisplaySerializer.GetOrCreate<DebugDisplaySettingsScreenSpaceReflection>());
 #if URP_SHADOW_CACHING
             shadowCachingSettings = Add(DebugDisplaySerializer.GetOrCreate<DebugDisplaySettingsShadowCaching>());
+#endif
+#if DYNAMIC_AMBIENT_PROBE
+            environmentProbeSettings = Add(DebugDisplaySerializer.GetOrCreate<DebugDisplaySettingsEnvironmentProbe>());
 #endif
 #if SCREEN_SPACE_CONTACT_SHADOWS
             screenSpaceShadowsSettings = Add(DebugDisplaySerializer.GetOrCreate<DebugDisplaySettingsScreenSpaceShadows>());

@@ -85,6 +85,35 @@ namespace UnityEngine.Rendering
                 UpdateSchedulersRecursive(context, container, enabled);
             }
 
+            bool IsAnyActive(DebugUI.Context context, DebugUI.Widget widget)
+            {
+                if (GetScheduledItemsDictionary(context).TryGetValue(widget, out var scheduledItems))
+                {
+                    foreach (var scheduledItem in scheduledItems)
+                    {
+                        if (scheduledItem.isActive)
+                            return true;
+                    }
+                }
+                return false;
+            }
+
+            public void SetFoldoutOpened(DebugUI.Foldout foldout, bool opened)
+            {
+                for (int i = 0; i < m_ScheduledItems.Length; i++)
+                {
+                    var context = (DebugUI.Context)i;
+
+                    // Contexts that don't display the foldout (e.g. RuntimePersistent pinned values) manage their own schedulers
+                    if (!GetScheduledItemsDictionary(context).ContainsKey(foldout))
+                        continue;
+
+                    // Foldout is active only if its panel is selected and its parents are open
+                    bool enabled = opened && IsAnyActive(context, foldout);
+                    UpdateSchedulersRecursive(context, foldout, enabled);
+                }
+            }
+
             public void Add(DebugUI.Context context, DebugUI.Widget widget, IVisualElementScheduledItem scheduledItem)
             {
                 var dict = GetScheduledItemsDictionary(context);

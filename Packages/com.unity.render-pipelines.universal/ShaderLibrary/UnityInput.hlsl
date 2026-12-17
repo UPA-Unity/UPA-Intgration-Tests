@@ -157,12 +157,9 @@ static const uint unity_LightProbeUsage = asuint(unity_RenderingLayer.z);
 
 #endif // !DOTS_INSTANCING_ON
 
-CBUFFER_START(urp_AmbientProbe)
-float4 urp_AmbientSH[7];
-CBUFFER_END
-
 #if defined(PROBE_VOLUMES_L1) || defined(PROBE_VOLUMES_L2)
-#define AMBIENT_PROBE_CBUFFER_SH urp_AmbientSH
+// _AmbientProbeSH holds the same ambient probe, so probe volumes bind no constant buffer of their own for it.
+#define AMBIENT_PROBE_CBUFFER_SH _AmbientProbeSH
 #endif
 
 // The renderer user values are packed in unity_RenderingLayer. So we need a dummy property to be able to use Shader.PropertyToID.

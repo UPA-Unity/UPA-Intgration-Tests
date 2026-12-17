@@ -1047,7 +1047,7 @@ namespace UnityEngine.Timeline
             if (HasNotifications())
             {
                 var notificationDuration = GetNotificationDuration();
-                outStart = Math.Min(notificationDuration, outStart);
+                outStart = Math.Min(GetNotificationStart(), outStart);
                 outEnd = Math.Max(notificationDuration, outEnd);
             }
 
@@ -1213,6 +1213,28 @@ namespace UnityEngine.Timeline
             {
                 timeline.Invalidate();
             }
+        }
+
+        double GetNotificationStart()
+        {
+            if (!supportsNotifications)
+            {
+                return 0;
+            }
+
+            var minTime = double.MaxValue;
+            int count = m_Markers.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var marker = m_Markers[i];
+                if (!(marker is INotification))
+                {
+                    continue;
+                }
+                minTime = Math.Min(minTime, marker.time);
+            }
+
+            return minTime;
         }
 
         internal double GetNotificationDuration()

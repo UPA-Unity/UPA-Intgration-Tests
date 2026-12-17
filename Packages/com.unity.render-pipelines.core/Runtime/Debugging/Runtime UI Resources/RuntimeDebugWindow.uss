@@ -14,6 +14,7 @@
     --checkmark-background: #00000000;
     --helpbox-background: #00000000;
     --scrollbar-tracker-color: #00000000;
+    --unity-colors-alternated_rows-background: #FFFFFF0D;
 }
 
 VisualElement {
@@ -84,6 +85,11 @@ PanelRootElement > .unity-base-dropdown {
 
 .debug-window-header-title {
     display: none;
+}
+
+.debug-window-tab-content {
+    padding-left: 8px;
+    padding-right: 8px;
 }
 
 /* Toolbar */

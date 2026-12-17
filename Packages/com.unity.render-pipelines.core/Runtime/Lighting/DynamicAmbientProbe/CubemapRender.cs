@@ -38,6 +38,7 @@ namespace UnityEngine.Rendering
         private readonly Mesh _sixFaceSkyboxMesh;
         private readonly Shader _solidColorShader;
         private readonly bool _mipmappedCapture;
+        private readonly Action<CommandBuffer, RenderTexture> _generateMips;
         private readonly GraphicsFormat _format;
         private Material _colorMaterial;
         private MaterialPropertyBlock _colorProperties;
@@ -74,9 +75,10 @@ namespace UnityEngine.Rendering
         public bool IsCaptureComplete => _mode == Mode.Texture || (_hasPublished && _facesRenderedSincePublish == 0);
 
         public CubemapRender(Mesh skyboxMesh, Mesh sixFaceSkyboxMesh, Shader solidColorShader, bool mipmappedCapture,
-            GraphicsFormat format = GraphicsFormat.R32G32B32A32_SFloat)
+            GraphicsFormat format = GraphicsFormat.R32G32B32A32_SFloat, Action<CommandBuffer, RenderTexture> generateMips = null)
         {
             _format = format;
+            _generateMips = generateMips;
             _skyboxMesh = skyboxMesh;
             _sixFaceSkyboxMesh = sixFaceSkyboxMesh;
             _solidColorShader = solidColorShader;
@@ -204,7 +206,12 @@ namespace UnityEngine.Rendering
             if (_facesRenderedSincePublish > 0 && (sweepComplete || AllFacesHold(contentHash)))
             {
                 if (_mipmappedCapture)
-                    cmd.GenerateMips(_cubemap);
+                {
+                    if (_generateMips != null)
+                        _generateMips(cmd, _cubemap);
+                    else
+                        cmd.GenerateMips(_cubemap);
+                }
                 _hash = CombineFaceContentHashes();
                 _facesRenderedSincePublish = 0;
                 _hasPublished = true;
@@ -321,7 +328,7 @@ namespace UnityEngine.Rendering
             return sun != null ? -sun.transform.forward : s_NoSunDirection;
         }
 
-        void ReleaseCubemapIfExists()
+        public void ReleaseCubemapIfExists()
         {
             if (_cubemap != null)
             {

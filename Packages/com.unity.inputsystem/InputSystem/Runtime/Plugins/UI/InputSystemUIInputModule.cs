@@ -1504,9 +1504,9 @@ namespace UnityEngine.InputSystem.UI
             set => SwapAction(ref m_TrackedDevicePositionAction, value, m_ActionsHooked, m_OnTrackedDevicePositionDelegate);
         }
 
-        // We should dispose the static default actions thing because otherwise it will survive code reloads
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetDefaultActions()
+        // Called on entering Play mode, so that the default actions don't survive into the next Play session
+        // when code reload is disabled.
+        internal static void ResetDefaultActions()
         {
             if (defaultActions != null)
             {

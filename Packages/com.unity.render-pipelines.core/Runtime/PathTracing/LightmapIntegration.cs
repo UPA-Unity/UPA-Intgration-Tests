@@ -75,6 +75,8 @@ namespace UnityEngine.PathTracing.Integration
         public static readonly int TextureInOut = Shader.PropertyToID("g_TextureInOut");
         public static readonly int ExpandedOutput = Shader.PropertyToID("g_ExpandedOutput");
         public static readonly int ExpandedOutputDirectional = Shader.PropertyToID("g_ExpandedOutputDirectional");
+        public static readonly int ExpandedOutputAO = Shader.PropertyToID("g_ExpandedOutputAO");
+        public static readonly int ExpandedOutputValidity = Shader.PropertyToID("g_ExpandedOutputValidity");
         public static readonly int ExpandedSampleCountInW = Shader.PropertyToID("g_ExpandedSampleCountInW");
         public static readonly int ExpandedTexelSampleWidth = Shader.PropertyToID("g_ExpandedTexelSampleWidth");
         public static readonly int MaxLocalSampleCount = Shader.PropertyToID("g_MaxLocalSampleCount");
@@ -451,18 +453,34 @@ namespace UnityEngine.PathTracing.Integration
         }
     }
 
+    [Flags]
+    internal enum LightmapIntegratorOutputs
+    {
+        None = 0,
+        Indirect = 1 << 0,
+        AO = 1 << 1,
+        Validity = 1 << 2,
+        Directionality = 1 << 3,
+    }
+
     internal class LightmapIndirectIntegrator : System.IDisposable
     {
         private RayQueryKernel _accumulationShader;
         private ComputeShader _normalizationShader;
         private int _normalizationKernel;
         private int _directionalNormalizationKernel;
+        private int _aoNormalizationKernel;
+        private int _validityNormalizationKernel;
         private SamplingResources _samplingResources;
         private RTHandle _emptyTexture;
         private GraphicsBuffer _accumulationDispatchBuffer;
         private ComputeShader _expansionHelpers;
         private int _populateAccumulationDispatchKernel;
         private GraphicsBuffer _nextSampleIndexBuffer;
+        private LocalKeyword _outputIndirectKeyword;
+        private LocalKeyword _outputAOKeyword;
+        private LocalKeyword _outputValidityKeyword;
+        private LocalKeyword _outputDirectionalityKeyword;
 
         const uint k_PathRegenerationThreadCount = 256 * 1024;
         static readonly uint[] k_ZeroSampleIndex = { 0 };
@@ -490,11 +508,17 @@ namespace UnityEngine.PathTracing.Integration
         {
             _accumulationShader = accumulationShader;
             Debug.Assert(_accumulationShader != null);
+            _outputIndirectKeyword = new LocalKeyword(_accumulationShader.Shader, "OUTPUT_INDIRECT");
+            _outputAOKeyword = new LocalKeyword(_accumulationShader.Shader, "OUTPUT_AO");
+            _outputValidityKeyword = new LocalKeyword(_accumulationShader.Shader, "OUTPUT_VALIDITY");
+            _outputDirectionalityKeyword = new LocalKeyword(_accumulationShader.Shader, "OUTPUT_DIRECTIONALITY");
 
             _normalizationShader = normalizationShader;
             Debug.Assert(_normalizationShader != null);
             _normalizationKernel = _normalizationShader.FindKernel("NormalizeRadiance");
             _directionalNormalizationKernel = _normalizationShader.FindKernel("NormalizeDirection");
+            _aoNormalizationKernel = _normalizationShader.FindKernel("NormalizeAO");
+            _validityNormalizationKernel = _normalizationShader.FindKernel("NormalizeValidity");
 
             _samplingResources = samplingResources;
             _emptyTexture = emptyExposureTexture;
@@ -507,6 +531,7 @@ namespace UnityEngine.PathTracing.Integration
 
         public void Accumulate(
             CommandBuffer cmd,
+            LightmapIntegratorOutputs outputs,
             uint sampleCountToTakePerTexel,
             uint currentSampleCountPerTexel,
             uint bounceCount,
@@ -522,19 +547,34 @@ namespace UnityEngine.PathTracing.Integration
             uint expandedSampleWidth,
             GraphicsBuffer expandedOutput,
             GraphicsBuffer expandedDirectional,
+            GraphicsBuffer expandedAO,
+            GraphicsBuffer expandedValidity,
             GraphicsBuffer compactedTexelIndices,
             GraphicsBuffer compactedGbufferLength,
             float pushOff,
+            float aoMaxDistance,
             uint risCandidateCount,
             bool newChunkStarted)
         {
-            bool doDirectional = expandedDirectional != null;
+            bool outputIndirect = outputs.HasFlag(LightmapIntegratorOutputs.Indirect);
+            bool outputAO = outputs.HasFlag(LightmapIntegratorOutputs.AO);
+            bool outputValidity = outputs.HasFlag(LightmapIntegratorOutputs.Validity);
+            bool outputDirectionality = outputs.HasFlag(LightmapIntegratorOutputs.Directionality);
             int instanceWidth = instanceTexelSize.x;
             int instanceHeight = instanceTexelSize.y;
+            Debug.Assert(outputs != LightmapIntegratorOutputs.None);
+            Debug.Assert(!outputDirectionality || (outputIndirect && gBuffer.count == expandedDirectional.count));
             Debug.Assert(math.ispow2(expandedSampleWidth));
-            Debug.Assert(gBuffer.count == expandedOutput.count);
+            Debug.Assert(!outputIndirect || gBuffer.count == expandedOutput.count);
+            Debug.Assert(!outputAO || gBuffer.count == expandedAO.count);
+            Debug.Assert(!outputValidity || gBuffer.count == expandedValidity.count);
             Debug.Assert(sampleCountToTakePerTexel <= expandedSampleWidth);
             Debug.Assert(sampleCountToTakePerTexel > 0);
+
+            cmd.SetKeyword(_accumulationShader.Shader, _outputIndirectKeyword, outputIndirect);
+            cmd.SetKeyword(_accumulationShader.Shader, _outputAOKeyword, outputAO);
+            cmd.SetKeyword(_accumulationShader.Shader, _outputValidityKeyword, outputValidity);
+            cmd.SetKeyword(_accumulationShader.Shader, _outputDirectionalityKeyword, outputDirectionality);
 
             // path tracing inputs
             bool preExpose = false;
@@ -543,7 +583,7 @@ namespace UnityEngine.PathTracing.Integration
             Util.BindWorld(cmd, _accumulationShader, world);
             Util.SetTransmissionKeyword(cmd, _accumulationShader, world.HasTransmissiveMaterials());
 
-            var requiredSizeInBytes = _accumulationShader.GetTraceScratchBufferRequiredSizeInBytes((uint)expandedOutput.count);
+            var requiredSizeInBytes = _accumulationShader.GetTraceScratchBufferRequiredSizeInBytes((uint)gBuffer.count);
             if (requiredSizeInBytes > 0)
             {
                 var actualScratchBufferSize = (ulong)(traceScratchBuffer.count * traceScratchBuffer.stride);
@@ -556,15 +596,20 @@ namespace UnityEngine.PathTracing.Integration
             cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.InstanceGeometryIndex, instanceGeometryIndex);
             cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.TerrainIndex, terrainIndex);
             cmd.SetComputeFloatParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.PushOff, pushOff);
+            cmd.SetComputeFloatParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.AOMaxDistance, aoMaxDistance);
             cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.InstanceWidth, instanceWidth);
 
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.AccumulateDirectional, doDirectional ? 1 : 0);
             cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.GBuffer, gBuffer);
             cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.CompactedGBuffer, compactedTexelIndices);
             cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.CompactedGBufferLength, compactedGbufferLength);
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.ExpandedOutput, expandedOutput);
-            if (doDirectional)
+            if (outputIndirect)
+                cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.ExpandedOutput, expandedOutput);
+            if (outputDirectionality)
                 cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.ExpandedOutputDirectional, expandedDirectional);
+            if (outputAO)
+                cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.ExpandedOutputAO, expandedAO);
+            if (outputValidity)
+                cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.ExpandedOutputValidity, expandedValidity);
             cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ExpandedTexelSampleWidth, (int)expandedSampleWidth);
             cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ChunkOffsetX, (int)chunkOffset.x);
             cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ChunkOffsetY, (int)chunkOffset.y);
@@ -591,11 +636,26 @@ namespace UnityEngine.PathTracing.Integration
 
         public void Normalize(CommandBuffer cmd, RenderTexture lightmapInOut)
         {
-            cmd.SetComputeTextureParam(_normalizationShader, _normalizationKernel, LightmapIntegratorShaderIDs.LightmapInOut, lightmapInOut);
+            DispatchNormalization(cmd, _normalizationKernel, lightmapInOut);
+        }
+
+        public void NormalizeAO(CommandBuffer cmd, RenderTexture lightmapInOut)
+        {
+            DispatchNormalization(cmd, _aoNormalizationKernel, lightmapInOut);
+        }
+
+        public void NormalizeValidity(CommandBuffer cmd, RenderTexture lightmapInOut)
+        {
+            DispatchNormalization(cmd, _validityNormalizationKernel, lightmapInOut);
+        }
+
+        void DispatchNormalization(CommandBuffer cmd, int kernel, RenderTexture lightmapInOut)
+        {
+            cmd.SetComputeTextureParam(_normalizationShader, kernel, LightmapIntegratorShaderIDs.LightmapInOut, lightmapInOut);
             cmd.SetComputeIntParam(_normalizationShader, LightmapIntegratorShaderIDs.TextureWidth, lightmapInOut.width);
             cmd.SetComputeIntParam(_normalizationShader, LightmapIntegratorShaderIDs.TextureHeight, lightmapInOut.height);
-            _normalizationShader.GetKernelThreadGroupSizes(_normalizationKernel, out uint x, out uint y, out _);
-            cmd.DispatchCompute(_normalizationShader, _normalizationKernel, GraphicsHelpers.DivUp(lightmapInOut.width, x), GraphicsHelpers.DivUp(lightmapInOut.height, y), 1);
+            _normalizationShader.GetKernelThreadGroupSizes(kernel, out uint x, out uint y, out _);
+            cmd.DispatchCompute(_normalizationShader, kernel, GraphicsHelpers.DivUp(lightmapInOut.width, x), GraphicsHelpers.DivUp(lightmapInOut.height, y), 1);
         }
 
         public void NormalizeDirectional(CommandBuffer cmd, RenderTexture directionalInOut, RenderTexture sampleCountInW, RenderTexture normals)
@@ -608,250 +668,6 @@ namespace UnityEngine.PathTracing.Integration
             cmd.SetComputeIntParam(_normalizationShader, LightmapIntegratorShaderIDs.TextureHeight, directionalInOut.height);
             _normalizationShader.GetKernelThreadGroupSizes(_directionalNormalizationKernel, out uint x, out uint y, out _);
             cmd.DispatchCompute(_normalizationShader, _directionalNormalizationKernel, GraphicsHelpers.DivUp(directionalInOut.width, x), GraphicsHelpers.DivUp(directionalInOut.height, y), 1);
-        }
-    }
-
-    internal class LightmapAOIntegrator : System.IDisposable
-    {
-        private RayQueryKernel _accumulationShader;
-        private ComputeShader _normalizationShader;
-        private int _normalizationKernel;
-        private SamplingResources _samplingResources;
-        private RTHandle _emptyTexture;
-        private GraphicsBuffer _accumulationDispatchBuffer;
-        private ComputeShader _expansionHelpers;
-        private int _populateAccumulationDispatchKernel;
-
-        public void Dispose()
-        {
-            _accumulationDispatchBuffer?.Dispose();
-        }
-
-        public void SetTerrainKeyword(CommandBuffer cmd, bool hasTerrains)
-        {
-            Util.SetTerrainRayMarchingKeyword(cmd, _accumulationShader, hasTerrains);
-        }
-
-        public void Prepare(RayQueryKernel accumulationShader, ComputeShader normalizationShader, ComputeShader expansionHelpers, SamplingResources samplingResources, RTHandle emptyExposureTexture)
-        {
-            _accumulationShader = accumulationShader;
-            Debug.Assert(_accumulationShader != null);
-
-            _normalizationShader = normalizationShader;
-            Debug.Assert(_normalizationShader != null);
-            _normalizationKernel = _normalizationShader.FindKernel("NormalizeAO");
-
-            _samplingResources = samplingResources;
-            _emptyTexture = emptyExposureTexture;
-
-            _expansionHelpers = expansionHelpers;
-            _populateAccumulationDispatchKernel = _expansionHelpers.FindKernel("PopulateAccumulationDispatch");
-            _accumulationDispatchBuffer = RayTracingHelper.CreateDispatchIndirectBuffer();
-        }
-
-        public void Accumulate(
-            CommandBuffer cmd,
-            uint sampleCountToTakePerTexel,
-            uint currentSampleCountPerTexel,
-            Matrix4x4 shaderLocalToWorld,
-            Matrix4x4 shaderLocalToWorldNormals,
-            int instanceGeometryIndex,
-            int terrainIndex,
-            Vector2Int instanceTexelSize,
-            uint2 chunkOffset,
-            World world,
-            GraphicsBuffer traceScratchBuffer,
-            GraphicsBuffer gBuffer,
-            uint expandedSampleWidth,
-            GraphicsBuffer expandedOutput,
-            GraphicsBuffer compactedTexelIndices,
-            GraphicsBuffer compactedGbufferLength,
-            float pushOff,
-            float aoMaxDistance,
-            bool newChunkStarted)
-        {
-            int instanceWidth = instanceTexelSize.x;
-            int instanceHeight = instanceTexelSize.y;
-            Debug.Assert(math.ispow2(expandedSampleWidth));
-            Debug.Assert(gBuffer.count == expandedOutput.count);
-            Debug.Assert(sampleCountToTakePerTexel <= expandedSampleWidth);
-            Debug.Assert(sampleCountToTakePerTexel > 0);
-
-            // path tracing inputs
-            uint lightEvaluationsPerBounce = 1;
-            bool preExpose = false;
-            float environmentIntensityMultipler = 1.0f;
-            Util.BindPathTracingInputs(cmd, _accumulationShader, lightEvaluationsPerBounce, preExpose, 0, environmentIntensityMultipler, RenderedGameObjectsFilter.OnlyStatic, _samplingResources, _emptyTexture);
-            Util.BindWorld(cmd, _accumulationShader, world);
-
-            var requiredSizeInBytes = _accumulationShader.GetTraceScratchBufferRequiredSizeInBytes((uint)expandedOutput.count);
-            if (requiredSizeInBytes > 0)
-            {
-                var actualScratchBufferSize = (ulong)(traceScratchBuffer.count * traceScratchBuffer.stride);
-                Debug.Assert(traceScratchBuffer.stride == sizeof(uint));
-                Debug.Assert(requiredSizeInBytes <= actualScratchBufferSize);
-            }
-
-            cmd.SetComputeMatrixParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ShaderLocalToWorld, shaderLocalToWorld);
-            cmd.SetComputeMatrixParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ShaderLocalToWorldNormals, shaderLocalToWorldNormals);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.InstanceGeometryIndex, instanceGeometryIndex);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.TerrainIndex, terrainIndex);
-            cmd.SetComputeFloatParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.PushOff, pushOff);
-            cmd.SetComputeFloatParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.AOMaxDistance, aoMaxDistance);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.InstanceWidth, instanceWidth);
-
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.GBuffer, gBuffer);
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.CompactedGBuffer, compactedTexelIndices);
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.CompactedGBufferLength, compactedGbufferLength);
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.ExpandedOutput, expandedOutput);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ExpandedTexelSampleWidth, (int)expandedSampleWidth);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ChunkOffsetX, (int)chunkOffset.x);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ChunkOffsetY, (int)chunkOffset.y);
-
-            if (newChunkStarted)
-            {
-                // Its time to repopulate the indirect dispatch buffers (as a new instance has started). Use the compacted size for this.
-                ExpansionHelpers.PopulateAccumulationIndirectDispatch(cmd, _expansionHelpers, _populateAccumulationDispatchKernel, _accumulationShader.ThreadGroupSizeX, expandedSampleWidth, compactedGbufferLength, _accumulationDispatchBuffer);
-            }
-
-            // accumulate (expanded)
-            {
-                cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.SampleOffset, (int)currentSampleCountPerTexel);
-                cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.MaxLocalSampleCount, (int)sampleCountToTakePerTexel);
-                cmd.BeginSample(LightmapIntegratorShaderIDs.k_AccumulationExpanded);
-                _accumulationShader.DispatchIndirect(cmd, traceScratchBuffer, _accumulationDispatchBuffer);
-                cmd.EndSample(LightmapIntegratorShaderIDs.k_AccumulationExpanded);
-            }
-        }
-
-        public void Normalize(CommandBuffer cmd, RenderTexture lightmap)
-        {
-            cmd.SetComputeTextureParam(_normalizationShader, _normalizationKernel, LightmapIntegratorShaderIDs.LightmapInOut, lightmap);
-            cmd.SetComputeIntParam(_normalizationShader, LightmapIntegratorShaderIDs.TextureWidth, lightmap.width);
-            cmd.SetComputeIntParam(_normalizationShader, LightmapIntegratorShaderIDs.TextureHeight, lightmap.height);
-            _normalizationShader.GetKernelThreadGroupSizes(_normalizationKernel, out uint x, out uint y, out _);
-            cmd.DispatchCompute(_normalizationShader, _normalizationKernel, GraphicsHelpers.DivUp(lightmap.width, x), GraphicsHelpers.DivUp(lightmap.height, y), 1);
-        }
-    }
-
-    internal class LightmapValidityIntegrator : System.IDisposable
-    {
-        RayQueryKernel _accumulationShader;
-        ComputeShader _normalizationShader;
-        int _normalizationKernel;
-        SamplingResources _samplingResources;
-        RTHandle _emptyTexture;
-        private GraphicsBuffer _accumulationDispatchBuffer;
-        private ComputeShader _expansionHelpers;
-        private int _populateAccumulationDispatchKernel;
-
-        public void Dispose()
-        {
-            _accumulationDispatchBuffer?.Dispose();
-        }
-
-        public void SetTerrainKeyword(CommandBuffer cmd, bool hasTerrains)
-        {
-            Util.SetTerrainRayMarchingKeyword(cmd, _accumulationShader, hasTerrains);
-        }
-
-        public void Prepare(RayQueryKernel accumulationShader, ComputeShader normalizationShader, ComputeShader expansionHelpers, SamplingResources samplingResources, RTHandle emptyExposureTexture)
-        {
-            _accumulationShader = accumulationShader;
-            Debug.Assert(_accumulationShader != null);
-
-            _normalizationShader = normalizationShader;
-            Debug.Assert(_normalizationShader != null);
-            _normalizationKernel = _normalizationShader.FindKernel("NormalizeValidity");
-
-            _samplingResources = samplingResources;
-            _emptyTexture = emptyExposureTexture;
-
-            _expansionHelpers = expansionHelpers;
-            _populateAccumulationDispatchKernel = _expansionHelpers.FindKernel("PopulateAccumulationDispatch");
-            _accumulationDispatchBuffer = RayTracingHelper.CreateDispatchIndirectBuffer();
-        }
-
-        public void Accumulate(
-            CommandBuffer cmd,
-            uint sampleCountToTakePerTexel,
-            uint currentSampleCountPerTexel,
-            Matrix4x4 shaderLocalToWorld,
-            Matrix4x4 shaderLocalToWorldNormals,
-            int instanceGeometryIndex,
-            int terrainIndex,
-            Vector2Int instanceTexelSize,
-            uint2 chunkOffset,
-            World world,
-            GraphicsBuffer traceScratchBuffer,
-            GraphicsBuffer gBuffer,
-            uint expandedSampleWidth,
-            GraphicsBuffer expandedOutput,
-            GraphicsBuffer compactedTexelIndices,
-            GraphicsBuffer compactedGbufferLength,
-            float pushOff,
-            bool newChunkStarted)
-        {
-            int instanceWidth = instanceTexelSize.x;
-            int instanceHeight = instanceTexelSize.y;
-            Debug.Assert(math.ispow2(expandedSampleWidth));
-            Debug.Assert(gBuffer.count == expandedOutput.count);
-            Debug.Assert(sampleCountToTakePerTexel <= expandedSampleWidth);
-            Debug.Assert(sampleCountToTakePerTexel > 0);
-
-            // path tracing inputs
-            uint lightEvaluationsPerBounce = 1;
-            bool preExpose = false;
-            float environmentIntensityMultiplier = 1.0f;
-            Util.BindPathTracingInputs(cmd, _accumulationShader, lightEvaluationsPerBounce, preExpose, 0, environmentIntensityMultiplier, RenderedGameObjectsFilter.OnlyStatic, _samplingResources, _emptyTexture);
-            Util.BindWorld(cmd, _accumulationShader, world);
-
-            var requiredSizeInBytes = _accumulationShader.GetTraceScratchBufferRequiredSizeInBytes((uint)expandedOutput.count);
-            if (requiredSizeInBytes > 0)
-            {
-                var actualScratchBufferSize = (ulong)(traceScratchBuffer.count * traceScratchBuffer.stride);
-                Debug.Assert(traceScratchBuffer.stride == sizeof(uint));
-                Debug.Assert(requiredSizeInBytes <= actualScratchBufferSize);
-            }
-
-            cmd.SetComputeMatrixParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ShaderLocalToWorld, shaderLocalToWorld);
-            cmd.SetComputeMatrixParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ShaderLocalToWorldNormals, shaderLocalToWorldNormals);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.InstanceGeometryIndex, instanceGeometryIndex);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.TerrainIndex, terrainIndex);
-            cmd.SetComputeFloatParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.PushOff, pushOff);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.InstanceWidth, instanceWidth);
-
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.GBuffer, gBuffer);
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.CompactedGBuffer, compactedTexelIndices);
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.CompactedGBufferLength, compactedGbufferLength);
-            cmd.SetComputeBufferParam(_accumulationShader.Shader, _accumulationShader.KernelIndex, LightmapIntegratorShaderIDs.ExpandedOutput, expandedOutput);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ExpandedTexelSampleWidth, (int)expandedSampleWidth);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ChunkOffsetX, (int)chunkOffset.x);
-            cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.ChunkOffsetY, (int)chunkOffset.y);
-
-            if (newChunkStarted)
-            {
-                // Its time to repopulate the indirect dispatch buffers (as a new instance has started). Use the compacted size for this.
-                ExpansionHelpers.PopulateAccumulationIndirectDispatch(cmd, _expansionHelpers, _populateAccumulationDispatchKernel, _accumulationShader.ThreadGroupSizeX, expandedSampleWidth, compactedGbufferLength, _accumulationDispatchBuffer);
-            }
-
-            // accumulate (expanded)
-            {
-                cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.SampleOffset, (int)currentSampleCountPerTexel);
-                cmd.SetComputeIntParam(_accumulationShader.Shader, LightmapIntegratorShaderIDs.MaxLocalSampleCount, (int)sampleCountToTakePerTexel);
-                cmd.BeginSample(LightmapIntegratorShaderIDs.k_AccumulationExpanded);
-                _accumulationShader.DispatchIndirect(cmd, traceScratchBuffer, _accumulationDispatchBuffer);
-                cmd.EndSample(LightmapIntegratorShaderIDs.k_AccumulationExpanded);
-            }
-        }
-
-        public void Normalize(CommandBuffer cmd, RenderTexture lightmapInOut)
-        {
-            cmd.SetComputeTextureParam(_normalizationShader, _normalizationKernel, LightmapIntegratorShaderIDs.LightmapInOut, lightmapInOut);
-            cmd.SetComputeIntParam(_normalizationShader, LightmapIntegratorShaderIDs.TextureWidth, lightmapInOut.width);
-            cmd.SetComputeIntParam(_normalizationShader, LightmapIntegratorShaderIDs.TextureHeight, lightmapInOut.height);
-            _normalizationShader.GetKernelThreadGroupSizes(_normalizationKernel, out uint x, out uint y, out _);
-            cmd.DispatchCompute(_normalizationShader, _normalizationKernel, GraphicsHelpers.DivUp(lightmapInOut.width, x), GraphicsHelpers.DivUp(lightmapInOut.height, y), 1);
         }
     }
 

@@ -39,6 +39,9 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
                 command = new UnityTestMethodCommand(test);
             }
 
+            if (GCStressTestCommand.IsEnabled)
+                command = GCStressTestCommand.Wrap(command);
+
             // Apply registered command wrappers
             foreach (var wrapper in TestCommandWrapperRegistry.GetWrappers().OrderBy(w => w.Order))
             {
@@ -113,6 +116,11 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
             }
 
             command = new EnumerableSetUpTearDownCommand(command);
+
+            // For the first test of each fixture, also stresses [UnitySetUp]/[SetUp] to [TearDown]/[UnityTearDown].
+            if (GCStressTestCommand.IsEnabled)
+                command = GCStressTestCommand.Wrap(command, oncePerFixture: true);
+
             command = new OuterUnityTestActionCommand(command);
             command = new RetryCommand(command);
             command = new RepeatCommand(command);

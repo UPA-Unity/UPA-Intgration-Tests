@@ -68,16 +68,16 @@ float3 LinearToPQ(float3 value)
     return LinearToPQ(value, MAX_PQ_VALUE);
 }
 
-float PQToLinear(float value)
+float PQToLinear(float value, float maxPQValue)
 {
     float Em2 = PositivePow(value, 1.0f / PQ_M);
     float X = (max(0.0, Em2 - PQ_C1)) / (PQ_C2 - PQ_C3 * Em2);
-    return PositivePow(X, 1.0f / PQ_N);
+    return PositivePow(X, 1.0f / PQ_N) * maxPQValue;
 }
 
-float PQToLinear(float value, float maxPQValue)
+float PQToLinear(float value)
 {
-    return PQToLinear(value) * maxPQValue;
+    return PQToLinear(value, MAX_PQ_VALUE);
 }
 
 float3 PQToLinear(float3 value, float maxPQValue)

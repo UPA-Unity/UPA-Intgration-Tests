@@ -61,6 +61,8 @@ namespace UnityEditor.TestTools.TestRunner.TestRun.Tasks
             $"Compiling: {EditorApplication.isCompiling}. " +
             $"Importing assets: {EditorApplication.isUpdating}.";
 
+        internal Func<IReadOnlyList<LeakAllowListEntry>> GetAllowList = () => LeakDetectorAllowList.Entries;
+
         internal Func<IEnumerable<LeakIdentity>> DetectLeakIdentities = () =>
             LeakDetectorAllowList.GetLeakIdentities(
                 AssemblyLoadContextLeakDetector.RunLeakDetectionWithFullReport(GetReportPath()));
@@ -144,14 +146,15 @@ namespace UnityEditor.TestTools.TestRunner.TestRun.Tasks
             }
 
             var observed = DetectLeakIdentities();
+            var allowList = GetAllowList();
 
-            var unused = LeakDetectorAllowList.GetUnusedEntries(observed);
+            var unused = LeakDetectorAllowList.GetUnusedEntries(observed, allowList);
             if (unused.Count > 0)
             {
                 LogWarning(FormatUnusedEntriesWarning(unused));
             }
 
-            var disallowed = LeakDetectorAllowList.GetDisallowedLeaks(observed);
+            var disallowed = LeakDetectorAllowList.GetDisallowedLeaks(observed, allowList);
             if (disallowed.Count > 0)
             {
                 throw new Exception(FormatFailureMessage(disallowed));

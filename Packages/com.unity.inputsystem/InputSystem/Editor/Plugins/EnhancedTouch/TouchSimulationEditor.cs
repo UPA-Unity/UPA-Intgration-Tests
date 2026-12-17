@@ -4,18 +4,12 @@ using UnityEngine.InputSystem.EnhancedTouch;
 
 namespace UnityEngine.InputSystem.Editor
 {
-    [InitializeOnLoad]
     internal static class TouchSimulationEditorInitializer
     {
-        static TouchSimulationEditorInitializer()
+        internal static void RegisterSettingsHandlers()
         {
-            // We're initializing as part of [InitializeOnLoad]. We don't want to trigger InputSystem
-            // initialization from the static cctor so delay-execute the registration.
-            EditorApplication.delayCall += () =>
-            {
-                InputSystem.onSettingsChange += OnSettingsChanged;
-                InputSystem.onBeforeUpdate += ReEnableAfterCodeReload;
-            };
+            InputSystem.onSettingsChange += OnSettingsChanged;
+            InputSystem.onBeforeUpdate += ReEnableAfterCodeReload;
         }
 
         private static void ReEnableAfterCodeReload()

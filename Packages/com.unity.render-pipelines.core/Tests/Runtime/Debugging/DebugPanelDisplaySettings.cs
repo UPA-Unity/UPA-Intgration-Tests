@@ -97,7 +97,7 @@ namespace UnityEngine.Rendering.Tests
                 }).Every(16); // ~60fps
 
                 // Make the progress bar interactive
-                if (isEditable && !m_Context.IsAnyRuntimeContext())
+                if (isEditable && !buildContext.IsAnyRuntimeContext())
                 {
                     progressContainer.style.cursor = StyleKeyword.Auto;
 

@@ -188,7 +188,7 @@ namespace UnityEngine.PathTracing.Lightmapping
             LightmappingContext lightmappingContext,
             UVAccelerationStructure uvAS,
             UVFallbackBuffer uvFallbackBuffer,
-            bool doDirectionality,
+            LightmapIntegratorOutputs additionalOutputs,
             out uint chunkSize,
             out bool instanceIsDone)
         {
@@ -196,7 +196,9 @@ namespace UnityEngine.PathTracing.Lightmapping
             GraphicsBuffer traceScratchBuffer = lightmappingContext.TraceScratchBuffer;
             var ctx = lightmappingContext.IntegratorContext;
             var expansionShaders = ctx.ExpansionShaders;
-            bool doDirectional = doDirectionality || integratedOutputType == IntegratedOutputType.ShadowMask; // Shadowmask uses the directional buffer to store the sample count - so also process that
+            bool doDirectional = additionalOutputs.HasFlag(LightmapIntegratorOutputs.Directionality) || integratedOutputType == IntegratedOutputType.ShadowMask; // Shadowmask uses the directional buffer to store the sample count - so also process that
+            bool doAO = additionalOutputs.HasFlag(LightmapIntegratorOutputs.AO);
+            bool doValidity = additionalOutputs.HasFlag(LightmapIntegratorOutputs.Validity);
             Vector2Int instanceTexelOffset = instance.TexelOffset;
 
             {
@@ -232,6 +234,10 @@ namespace UnityEngine.PathTracing.Lightmapping
                     ExpansionHelpers.ClearExpandedOutput(cmd, expansionShaders, ctx.ClearBufferKernel, lightmappingContext.ExpandedOutput, ctx.ClearDispatchBuffer);
                     if (doDirectional)
                         ExpansionHelpers.ClearExpandedOutput(cmd, expansionShaders, ctx.ClearBufferKernel, lightmappingContext.ExpandedOutputDirectional, ctx.ClearDispatchBuffer);
+                    if (doAO)
+                        ExpansionHelpers.ClearExpandedOutput(cmd, expansionShaders, ctx.ClearBufferKernel, lightmappingContext.ExpandedOutputAO, ctx.ClearDispatchBuffer);
+                    if (doValidity)
+                        ExpansionHelpers.ClearExpandedOutput(cmd, expansionShaders, ctx.ClearBufferKernel, lightmappingContext.ExpandedOutputValidity, ctx.ClearDispatchBuffer);
                 }
 
                 // Work out the super sampling resolution. It's the width of the N x N supersampling kernel. Find the largest perfect square that is less than or equal to the max sample count per texel.
@@ -287,55 +293,6 @@ namespace UnityEngine.PathTracing.Lightmapping
 
                 switch (integratedOutputType)
                 {
-                    case IntegratedOutputType.AO:
-                    {
-                        lightmappingContext.IntegratorContext.LightmapAOIntegrator.Accumulate(
-                            cmd,
-                            passSampleCount,
-                            bakeState.SampleIndex,
-                            instance.LocalToWorldMatrix,
-                            instance.LocalToWorldMatrixNormals,
-                            instanceGeometryIndex,
-                            terrainIndex,
-                            instance.TexelSize,
-                            chunkOffset,
-                            lightmappingContext.World.PathTracingWorld,
-                            traceScratchBuffer,
-                            lightmappingContext.GBuffer,
-                            expandedSampleWidth,
-                            lightmappingContext.ExpandedOutput,
-                            lightmappingContext.CompactedTexelIndices,
-                            lightmappingContext.IntegratorContext.CompactedGBufferLength,
-                            lightmapBakeSettings.PushOff,
-                            lightmapBakeSettings.AOMaxDistance,
-                            newChunkStarted
-                        );
-                        break;
-                    }
-                    case IntegratedOutputType.Validity:
-                    {
-                        lightmappingContext.IntegratorContext.LightmapValidityIntegrator.Accumulate(
-                            cmd,
-                            passSampleCount,
-                            bakeState.SampleIndex,
-                            instance.LocalToWorldMatrix,
-                            instance.LocalToWorldMatrixNormals,
-                            instanceGeometryIndex,
-                            terrainIndex,
-                            instance.TexelSize,
-                            chunkOffset,
-                            lightmappingContext.World.PathTracingWorld,
-                            traceScratchBuffer,
-                            lightmappingContext.GBuffer,
-                            expandedSampleWidth,
-                            lightmappingContext.ExpandedOutput,
-                            lightmappingContext.CompactedTexelIndices,
-                            lightmappingContext.IntegratorContext.CompactedGBufferLength,
-                            lightmapBakeSettings.PushOff,
-                            newChunkStarted
-                        );
-                        break;
-                    }
                     case IntegratedOutputType.Direct:
                     case IntegratedOutputType.DirectionalityDirect:
                     {
@@ -396,9 +353,19 @@ namespace UnityEngine.PathTracing.Lightmapping
                     }
                     case IntegratedOutputType.Indirect:
                     case IntegratedOutputType.DirectionalityIndirect:
+                    case IntegratedOutputType.AO:
+                    case IntegratedOutputType.Validity:
                     {
+                        LightmapIntegratorOutputs indirectOutputs = integratedOutputType switch
+                        {
+                            IntegratedOutputType.AO => LightmapIntegratorOutputs.AO,
+                            IntegratedOutputType.Validity => LightmapIntegratorOutputs.Validity,
+                            _ => LightmapIntegratorOutputs.Indirect | additionalOutputs,
+                        };
+
                         lightmappingContext.IntegratorContext.LightmapIndirectIntegrator.Accumulate(
                             cmd,
+                            indirectOutputs,
                             passSampleCount,
                             bakeState.SampleIndex,
                             lightmapBakeSettings.BounceCount,
@@ -414,9 +381,12 @@ namespace UnityEngine.PathTracing.Lightmapping
                             expandedSampleWidth,
                             lightmappingContext.ExpandedOutput,
                             expandedDirectional,
+                            integratedOutputType == IntegratedOutputType.AO ? lightmappingContext.ExpandedOutput : lightmappingContext.ExpandedOutputAO,
+                            integratedOutputType == IntegratedOutputType.Validity ? lightmappingContext.ExpandedOutput : lightmappingContext.ExpandedOutputValidity,
                             lightmappingContext.CompactedTexelIndices,
                             lightmappingContext.IntegratorContext.CompactedGBufferLength,
                             lightmapBakeSettings.PushOff,
+                            lightmapBakeSettings.AOMaxDistance,
                             lightmapBakeSettings.IndirectRISCandidateCount,
                             newChunkStarted
                         );
@@ -473,6 +443,10 @@ namespace UnityEngine.PathTracing.Lightmapping
                     ExpansionHelpers.ReduceExpandedOutput(cmd, expansionShaders, ctx.ReductionKernel, lightmappingContext.ExpandedOutput, maxExpandedDispatchSize, expandedSampleWidth, ctx.ReduceDispatchBuffer);
                     if (doDirectional)
                         ExpansionHelpers.ReduceExpandedOutput(cmd, expansionShaders, ctx.ReductionKernel, lightmappingContext.ExpandedOutputDirectional, maxExpandedDispatchSize, expandedSampleWidth, ctx.ReduceDispatchBuffer);
+                    if (doAO)
+                        ExpansionHelpers.ReduceExpandedOutput(cmd, expansionShaders, ctx.ReductionKernel, lightmappingContext.ExpandedOutputAO, maxExpandedDispatchSize, expandedSampleWidth, ctx.ReduceDispatchBuffer);
+                    if (doValidity)
+                        ExpansionHelpers.ReduceExpandedOutput(cmd, expansionShaders, ctx.ReductionKernel, lightmappingContext.ExpandedOutputValidity, maxExpandedDispatchSize, expandedSampleWidth, ctx.ReduceDispatchBuffer);
 
                     // Populate the copy indirect dispatch buffer - using the compacted size.
                     expansionShaders.GetKernelThreadGroupSizes(ctx.CopyToLightmapKernel, out uint copyThreadGroupSizeX, out uint copyThreadGroupSizeY, out uint copyThreadGroupSizeZ);
@@ -481,6 +455,10 @@ namespace UnityEngine.PathTracing.Lightmapping
                     ExpansionHelpers.CopyToLightmap(cmd, expansionShaders, ctx.CopyToLightmapKernel, expandedSampleWidth, instanceWidth, instanceTexelOffset, chunkOffset, ctx.CompactedGBufferLength, lightmappingContext.CompactedTexelIndices, lightmappingContext.ExpandedOutput, ctx.CopyDispatchBuffer, lightmappingContext.AccumulatedOutput);
                     if (doDirectional)
                         ExpansionHelpers.CopyToLightmap(cmd, expansionShaders, ctx.CopyToLightmapKernel, expandedSampleWidth, instanceWidth, instanceTexelOffset, chunkOffset, ctx.CompactedGBufferLength, lightmappingContext.CompactedTexelIndices, lightmappingContext.ExpandedOutputDirectional, ctx.CopyDispatchBuffer, lightmappingContext.AccumulatedDirectionalOutput);
+                    if (doAO)
+                        ExpansionHelpers.CopyToLightmap(cmd, expansionShaders, ctx.CopyToLightmapKernel, expandedSampleWidth, instanceWidth, instanceTexelOffset, chunkOffset, ctx.CompactedGBufferLength, lightmappingContext.CompactedTexelIndices, lightmappingContext.ExpandedOutputAO, ctx.CopyDispatchBuffer, lightmappingContext.AccumulatedAOOutput);
+                    if (doValidity)
+                        ExpansionHelpers.CopyToLightmap(cmd, expansionShaders, ctx.CopyToLightmapKernel, expandedSampleWidth, instanceWidth, instanceTexelOffset, chunkOffset, ctx.CompactedGBufferLength, lightmappingContext.CompactedTexelIndices, lightmappingContext.ExpandedOutputValidity, ctx.CopyDispatchBuffer, lightmappingContext.AccumulatedValidityOutput);
                 }
                 return passSampleCount;
             }

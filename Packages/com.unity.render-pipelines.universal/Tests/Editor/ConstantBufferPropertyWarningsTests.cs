@@ -70,6 +70,23 @@ namespace UnityEditor.Rendering.Universal.Tests
             return Path.Combine(package.resolvedPath, relativePath);
         }
 
+        // A file included inside the buffer, like Core's ShaderVariablesProbeVolumes.cs.hlsl.
+        static readonly Regex k_HlslInclude = new Regex(@"^#include\s+""(Packages/[^""]+)""");
+
+        static void AddIncludedMembers(string assetPath, HashSet<string> members)
+        {
+            var package = PackageManager.PackageInfo.FindForAssetPath(assetPath);
+            Assert.That(package, Is.Not.Null, $"Cannot find the package of {assetPath}.");
+
+            string relativePath = assetPath.Substring(package.assetPath.Length + 1);
+            foreach (string line in File.ReadAllLines(Path.Combine(package.resolvedPath, relativePath)))
+            {
+                var match = k_HlslDeclaration.Match(line);
+                if (match.Success)
+                    members.Add(match.Groups[1].Value);
+            }
+        }
+
         // Names of the members declared between every CBUFFER_START(cbufferName) and the next CBUFFER_END of the file.
         static void AddConstantBufferMembers(string relativePath, string cbufferName, HashSet<string> members)
         {
@@ -80,6 +97,13 @@ namespace UnityEditor.Rendering.Universal.Tests
             foreach (string line in File.ReadAllLines(PackageFilePath(relativePath)))
             {
                 string trimmed = line.Trim();
+                var include = k_HlslInclude.Match(trimmed);
+                if (inside && include.Success)
+                {
+                    AddIncludedMembers(include.Groups[1].Value, members);
+                    continue;
+                }
+
                 if (trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith("#", StringComparison.Ordinal))
                     continue;
 
@@ -128,8 +152,44 @@ namespace UnityEditor.Rendering.Universal.Tests
             AddConstantBufferMembers("ShaderLibrary/GlobalShaderVariables.hlsl", "GlobalShaderVariables", hlslMembers);
             hlslMembers.RemoveWhere(name => name.StartsWith("_URPPadding", StringComparison.Ordinal));
 
-            CollectionAssert.AreEquivalent(hlslMembers, ConstantBufferPropertyWarnings.k_GlobalShaderVariables,
-                "ConstantBufferPropertyWarnings.k_GlobalShaderVariables must list the members of GlobalShaderVariables but the padding (ShaderLibrary/GlobalShaderVariables.hlsl).");
+            var listed = new List<string>(ConstantBufferPropertyWarnings.k_GlobalShaderVariables);
+            listed.AddRange(ConstantBufferPropertyWarnings.k_ProbeVolumeVariables);
+            CollectionAssert.AreEquivalent(hlslMembers, listed,
+                "ConstantBufferPropertyWarnings.k_GlobalShaderVariables and k_ProbeVolumeVariables must list the members of GlobalShaderVariables but the padding (ShaderLibrary/GlobalShaderVariables.hlsl).");
+        }
+
+        [Test]
+        public void ProbeVolumeVariables_MatchTheMembersOfCoresGeneratedFile()
+        {
+            var coreMembers = new HashSet<string>();
+            AddIncludedMembers("Packages/com.unity.render-pipelines.core/Runtime/Lighting/ProbeVolume/ShaderVariablesProbeVolumes.cs.hlsl", coreMembers);
+
+            CollectionAssert.AreEquivalent(coreMembers, ConstantBufferPropertyWarnings.k_ProbeVolumeVariables,
+                "ConstantBufferPropertyWarnings.k_ProbeVolumeVariables must list the members of Core's ShaderVariablesProbeVolumes.cs.hlsl.");
+        }
+
+        [Test]
+        public void LooseUniformWrite_ToAProbeVolumeVariable_WarnsWithTheProbeVolumeMessage([Values(false, true)] bool useGlobalConstantBuffer)
+        {
+            int id = Shader.PropertyToID("_ProbeVolumeLayerMask");
+            Vector4 previous = Shader.GetGlobalVector(id);
+            string warning = useGlobalConstantBuffer
+                ? ConstantBufferPropertyWarnings.k_ProbeVolumeWarningBound
+                : ConstantBufferPropertyWarnings.k_ProbeVolumeWarningBoundLater;
+
+            ConstantBufferPropertyWarnings.BeginRender(useGlobalConstantBuffer);
+            try
+            {
+                LogAssert.Expect(LogType.Warning, WarningRegex(warning, "_ProbeVolumeLayerMask"));
+                Shader.SetGlobalVector(id, Vector4.one);
+            }
+            finally
+            {
+                ConstantBufferPropertyWarnings.EndRender();
+                Shader.SetGlobalVector(id, previous);
+            }
+
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]

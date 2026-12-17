@@ -382,12 +382,12 @@ namespace UnityEngine.Rendering
             shaderCoeffsL1BL1Rz[offset + 0] = SHFloatToByte(sh[2, 1]); shaderCoeffsL1BL1Rz[offset + 1] = SHFloatToByte(sh[2, 2]); shaderCoeffsL1BL1Rz[offset + 2] = SHFloatToByte(sh[2, 3]); shaderCoeffsL1BL1Rz[offset + 3] = SHFloatToByte(sh[0, 3]);
         }
 
-        static void WriteToShaderCoeffsL2(in SphericalHarmonicsL2 sh, NativeArray<byte> shaderCoeffsL20, NativeArray<byte> shaderCoeffsL21, NativeArray<byte> shaderCoeffsL22, NativeArray<byte> shaderCoeffsL23, int offset)
+        internal static void WriteToShaderCoeffsL2(in SphericalHarmonicsL2 sh, NativeArray<byte> shaderCoeffsL20, NativeArray<byte> shaderCoeffsL21, NativeArray<byte> shaderCoeffsL22, NativeArray<byte> shaderCoeffsL23, int offset)
         {
             shaderCoeffsL20[offset + 0] = SHFloatToByte(sh[0, 4]); shaderCoeffsL20[offset + 1] = SHFloatToByte(sh[0, 5]); shaderCoeffsL20[offset + 2] = SHFloatToByte(sh[0, 6]); shaderCoeffsL20[offset + 3] = SHFloatToByte(sh[0, 7]);
             shaderCoeffsL21[offset + 0] = SHFloatToByte(sh[1, 4]); shaderCoeffsL21[offset + 1] = SHFloatToByte(sh[1, 5]); shaderCoeffsL21[offset + 2] = SHFloatToByte(sh[1, 6]); shaderCoeffsL21[offset + 3] = SHFloatToByte(sh[1, 7]);
             shaderCoeffsL22[offset + 0] = SHFloatToByte(sh[2, 4]); shaderCoeffsL22[offset + 1] = SHFloatToByte(sh[2, 5]); shaderCoeffsL22[offset + 2] = SHFloatToByte(sh[2, 6]); shaderCoeffsL22[offset + 3] = SHFloatToByte(sh[2, 7]);
-            shaderCoeffsL23[offset + 0] = SHFloatToByte(sh[0, 8]); shaderCoeffsL23[offset + 1] = SHFloatToByte(sh[1, 8]); shaderCoeffsL23[offset + 2] = SHFloatToByte(sh[2, 8]);
+            shaderCoeffsL23[offset + 0] = SHFloatToByte(sh[0, 8]); shaderCoeffsL23[offset + 1] = SHFloatToByte(sh[1, 8]); shaderCoeffsL23[offset + 2] = SHFloatToByte(sh[2, 8]); shaderCoeffsL23[offset + 3] = 0;
         }
 
         static void ReadFromShaderCoeffsL0L1(ref SphericalHarmonicsL2 sh, NativeArray<ushort> shaderCoeffsL0L1Rx, NativeArray<byte> shaderCoeffsL1GL1Ry, NativeArray<byte> shaderCoeffsL1BL1Rz, int offset)

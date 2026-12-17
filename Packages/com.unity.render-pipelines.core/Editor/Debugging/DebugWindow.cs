@@ -94,6 +94,7 @@ namespace UnityEditor.Rendering
             DebugManager.instance.onSetDirty += RequestRebuild;
             DebugManager.instance.onRecreateDebugUI += RequestRebuild;
             DebugManager.instance.onPanelSelectionRequested += SetSelectedPanel;
+            DebugUI.onFieldValueChanged += OnFieldValueChanged;
 
             GraphicsToolLifetimeAnalytic.WindowOpened<DebugWindow>();
 
@@ -158,6 +159,7 @@ namespace UnityEditor.Rendering
             DebugManager.instance.onSetDirty -= RequestRebuild;
             DebugManager.instance.onRecreateDebugUI -= RequestRebuild;
             DebugManager.instance.onPanelSelectionRequested -= SetSelectedPanel;
+            DebugUI.onFieldValueChanged -= OnFieldValueChanged;
 
             GraphicsToolLifetimeAnalytic.WindowClosed<DebugWindow>();
         }
@@ -279,12 +281,13 @@ namespace UnityEditor.Rendering
             m_NeedsRebuild = false;
         }
 
-        void ResetClicked()
+        internal void ResetClicked() // internal for tests
         {
             DebugManager.instance.Reset();
             RecreateGUI();
 
             DebugDisplaySerializer.LoadFoldoutStates();
+            s_RepaintRenderingViews();
         }
 
         void SetupHideOverlaysControls()
@@ -313,10 +316,21 @@ namespace UnityEditor.Rendering
             DebugDisplaySerializer.areDebugOverlaysHidden = evt.newValue;
 
             UpdateHideOverlaysControls();
+            s_RepaintRenderingViews();
+        }
 
-            // The pipeline only picks up the new state on the next frame it renders
+        internal static Action s_RepaintRenderingViews = RepaintRenderingViews; // internal for tests
+
+        // The pipeline only picks up debug setting changes on the next frame it renders
+        static void RepaintRenderingViews()
+        {
             SceneView.RepaintAll();
             EditorApplication.QueuePlayerLoopUpdate();
+        }
+
+        void OnFieldValueChanged()
+        {
+            s_RepaintRenderingViews();
         }
 
         void UpdateHideOverlaysControls()

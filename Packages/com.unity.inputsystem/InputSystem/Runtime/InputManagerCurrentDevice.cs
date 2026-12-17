@@ -120,7 +120,8 @@ namespace UnityEngine.InputSystem
             return true;
         }
 
-        // InputDevice.noisy is true if any control is noisy, so this method checks every control that has no children.
+        // InputDevice.noisy is true if any control is noisy or if the layout sets isNoisy, so this method checks every
+        // control that has no children instead.
         internal static bool AreAllControlsNoisy(InputDevice device)
         {
             var haveControl = false;

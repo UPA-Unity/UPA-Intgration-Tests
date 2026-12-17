@@ -158,7 +158,7 @@ namespace UnityEngine.Rendering.Universal
             if (m_Material != null)
             {
                 var contactShadowsCS = GraphicsSettings.TryGetRenderPipelineSettings<ScreenSpaceShadowsResources>(out var resources) ? resources.contactShadowsCS : null;
-                m_ContactShadows = new ScreenSpaceContactShadows(contactShadowsCS, m_Material.shader);
+                m_ContactShadows = new ScreenSpaceContactShadows(contactShadowsCS, m_Material);
             }
 #endif
 

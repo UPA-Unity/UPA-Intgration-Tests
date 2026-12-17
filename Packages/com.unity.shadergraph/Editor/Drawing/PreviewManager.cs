@@ -729,6 +729,7 @@ namespace UnityEditor.ShaderGraph.Drawing
 
                     if (preview.shaderData.hasError)
                     {
+                        preview.waitingForVariants = false;
                         preview.texture = m_ErrorTexture;
                         preview.NotifyPreviewChanged();
                         continue;
@@ -804,6 +805,7 @@ namespace UnityEditor.ShaderGraph.Drawing
                         masterRenderData.renderTexture = new RenderTexture((int)previewSize.x, (int)previewSize.y, 16, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default) { hideFlags = HideFlags.HideAndDontSave };
                         masterRenderData.renderTexture.Create();
                         masterRenderData.texture = masterRenderData.renderTexture;
+                        masterRenderData.hasImage = false;
                         m_NewMasterPreviewSize = null;
                     }
                     var mesh = m_Graph.previewData.serializedMesh.mesh;
@@ -882,18 +884,7 @@ namespace UnityEditor.ShaderGraph.Drawing
                         }
                     }
 
-                    // check that all passes have compiled
-                    var allPassesCompiled = true;
-                    for (var i = 0; i < renderData.shaderData.mat.passCount; i++)
-                    {
-                        if (!ShaderUtil.IsPassCompiled(renderData.shaderData.mat, i))
-                        {
-                            allPassesCompiled = false;
-                            break;
-                        }
-                    }
-
-                    if (!allPassesCompiled)
+                    if (ShaderUtil.IsAnyVariantCompiling(renderData.shaderData.shader))
                     {
                         // keep waiting
                         continue;
@@ -903,6 +894,7 @@ namespace UnityEditor.ShaderGraph.Drawing
                     renderData.shaderData.mat.shader = renderData.shaderData.shader;
                     renderData.shaderData.passesCompiling = 0;
                     renderData.shaderData.isOutOfDate = false;
+                    renderData.waitingForVariants = true;
                     CheckForErrors(renderData.shaderData);
 
                     previewsCompiled.Add(renderData);
@@ -1356,13 +1348,20 @@ namespace UnityEditor.ShaderGraph.Drawing
 #pragma warning restore CS0618
                 }
 
-                Graphics.Blit(temp, renderData.renderTexture, m_SceneResources.blitNoAlphaMaterial);
+                // After a recompile, variants the render requests are drawn with the placeholder shader until they compile
+                if (renderData.waitingForVariants)
+                    renderData.waitingForVariants = ShaderUtil.IsAnyVariantCompiling(renderData.shaderData.shader);
+                if (!renderData.waitingForVariants || !renderData.hasImage)
+                {
+                    Graphics.Blit(temp, renderData.renderTexture, m_SceneResources.blitNoAlphaMaterial);
+                    renderData.hasImage = true;
+                }
+                if (!renderData.waitingForVariants)
+                    m_PreviewsToDraw.Remove(renderData);
                 RenderTexture.ReleaseTemporary(temp);
 
                 RenderTexture.active = previousRenderTexture;
                 renderData.texture = renderData.renderTexture;
-
-                m_PreviewsToDraw.Remove(renderData);
 
                 ShaderUtil.allowAsyncCompilation = wasAsyncAllowed;
             }
@@ -1577,6 +1576,10 @@ namespace UnityEditor.ShaderGraph.Drawing
         public Texture texture;
         public PreviewMode previewMode;
         public OnPreviewChanged onPreviewChanged;
+        public bool hasImage;
+        public bool waitingForVariants;
+
+        public bool isUpdating => shaderData.isOutOfDate || waitingForVariants;
 
         public void NotifyPreviewChanged()
         {

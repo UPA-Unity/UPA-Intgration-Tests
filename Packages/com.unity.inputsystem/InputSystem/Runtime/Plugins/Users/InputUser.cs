@@ -2238,8 +2238,7 @@ namespace UnityEngine.InputSystem.Users
 
         private static GlobalState s_GlobalState;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void InitializeGlobalUserState()
+        internal static void InitializeGlobalUserState()
         {
             ResetGlobals();
             s_GlobalState = default;

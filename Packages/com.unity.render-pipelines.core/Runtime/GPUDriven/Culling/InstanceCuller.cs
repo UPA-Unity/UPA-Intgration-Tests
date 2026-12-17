@@ -144,26 +144,24 @@ namespace UnityEngine.Rendering
         public const byte k_MeshLodTransitionToLowerLodBit = 0x80;
 
         private const byte k_LODFadeOff = (byte)CullingJob.k_LODFadeOff;
-        private const float k_CrossfadeAnimationTimeS = 0.333f;
 
-        [ReadOnly] public float deltaTime;
+        [ReadOnly] public byte deltaStep;
 
         public NativeArray<byte> crossFadeArray;
 
         public unsafe void Execute(int instanceIndex)
         {
-            ref var crossFadeValue = ref crossFadeArray.ElementAtRW(instanceIndex);
+            ref var crossFadeDelta = ref crossFadeArray.ElementAtRW(instanceIndex);
 
-            if (crossFadeValue == k_LODFadeOff)
+            if (crossFadeDelta == k_LODFadeOff)
                 return;
 
-            var prevTransitionBit = (crossFadeValue & k_MeshLodTransitionToLowerLodBit);
+            var prevTransitionBit = (crossFadeDelta & k_MeshLodTransitionToLowerLodBit);
+            crossFadeDelta += deltaStep;
 
-            crossFadeValue += (byte)((deltaTime / k_CrossfadeAnimationTimeS) * 127.0f);
-
-            //If done with crossfade - reset mask
-            if (prevTransitionBit != ((crossFadeValue + 1) & k_MeshLodTransitionToLowerLodBit))
-                crossFadeValue = k_LODFadeOff;
+            //If done with crossfade or delta is too small - reset mask
+            if (prevTransitionBit != ((crossFadeDelta + 1) & k_MeshLodTransitionToLowerLodBit))
+                crossFadeDelta = k_LODFadeOff;
         }
     }
 
@@ -525,7 +523,7 @@ namespace UnityEngine.Rendering
         // As we pack it to a 8-bit uint, we transition from [0-126] when transitioning from a Lower to a higher LOD level,
         // and from [127-254] when transitioning from a higher to a lower LOD level.
         // This means that we can use (k_MeshLODTransitionToLowerLODBit = 0x80) to select the correct instance to blend with during draw command generation.
-        private unsafe uint ComputeMeshLODCrossfade(int instanceIndex, ref uint meshLodLevel)
+        private unsafe uint ComputeMeshLODCrossfade(int instanceIndex, int meshLodCount, ref uint meshLodLevel)
         {
             var previousLodLevel = perCameraInstanceData.meshLods[instanceIndex];
 
@@ -545,15 +543,25 @@ namespace UnityEngine.Rendering
                     return k_LODFadeOff;
 
                 perCameraInstanceData.meshLods[instanceIndex] = (byte)meshLodLevel;
-                perCameraInstanceData.crossFades[instanceIndex] = (byte)(meshLodLevel < previousLodLevel ? AnimateCrossFadeJob.k_MeshLodTransitionToLowerLodBit : 1);
-                meshLodLevel = previousLodLevel;
+
+                bool towardLowerLod = meshLodLevel < previousLodLevel;
+                perCameraInstanceData.crossFades[instanceIndex] = (byte)(towardLowerLod ? AnimateCrossFadeJob.k_MeshLodTransitionToLowerLodBit : 1);
+
+                // Draw the level the crossfade fades from, as the branch below does.
+                // It is the previous level unless the level jumped by more than one.
+                int fadeFromLevel = towardLowerLod ? (int)meshLodLevel + 1 : (int)meshLodLevel - 1;
+                meshLodLevel = (uint)math.clamp(fadeFromLevel, 0, meshLodCount - 1);
                 return k_LODFadeOff;
             }
 
-            //On the first crossfading frame, other cameras could have set the current crossfade values, but we do not want to fade until next frame.
+            // On the first crossfading frame, other cameras could have set the current crossfade values, but we do not want to fade until next frame.
+            // Every cull sharing this camera's data after the one that started the transition (shadow splits, a second cull of the same camera) finds the new level
+            // stored already, so it draws the level the crossfade fades from, the one the starting cull drew.
+            // Clamped because a culling running at the same time as the starting one can read the old level here.
             if ((currentCrossFade - 1) % k_LODFadeZeroPacked == 0)
             {
-                meshLodLevel = previousLodLevel;
+                int fadeFromLevel = currentCrossFade > k_LODFadeZeroPacked ? previousLodLevel + 1 : previousLodLevel - 1;
+                meshLodLevel = (uint)math.clamp(fadeFromLevel, 0, meshLodCount - 1);
                 return k_LODFadeOff;
             }
 
@@ -645,7 +653,7 @@ namespace UnityEngine.Rendering
                     //Only Crossfade mesh LOD if we aren't already crossfading through LOD groups or SpeedTree
                     if (crossFadeValue == k_LODFadeOff)
                     {
-                        crossFadeValue = ComputeMeshLODCrossfade(instanceIndex, ref meshLodLevel);
+                        crossFadeValue = ComputeMeshLODCrossfade(instanceIndex, mesh.meshLodCount, ref meshLodLevel);
                     }
                     else
                     {
@@ -2077,6 +2085,8 @@ namespace UnityEngine.Rendering
         private bool m_IsSceneViewCamera;
         private ParallelBitArray m_SceneViewHiddenBits;
 #endif
+        private const float k_CrossfadeAnimationTimeS = 0.333f;
+        private const int k_CrossfadeSteps = 127;
 
         private static class ShaderIDs
         {
@@ -2241,12 +2251,23 @@ namespace UnityEngine.Rendering
 
             hasAnimatedCrossfade = true;
 
-            var animatedCrossFadesJob = new AnimateCrossFadeJob
+            // Check if current condition delta is possible to calculate
+            JobHandle animatedCrossFadesJob = default;
+            byte deltaStep = (byte)(Time.deltaTime / k_CrossfadeAnimationTimeS * k_CrossfadeSteps);
+            if (deltaStep != 0)
             {
-                deltaTime = Time.deltaTime,
-                crossFadeArray = perCameraInstanceData.crossFades
+                animatedCrossFadesJob = new AnimateCrossFadeJob
+                {
+                    deltaStep = deltaStep,
+                    crossFadeArray = perCameraInstanceData.crossFades
+                }
+                .Schedule(renderWorld.instanceCount, AnimateCrossFadeJob.k_BatchSize);
             }
-            .Schedule(renderWorld.instanceCount, AnimateCrossFadeJob.k_BatchSize);
+            else
+            {
+                perCameraInstanceData.crossFades.FillArray((byte)CullingJob.k_LODFadeOff, 0);
+                animatedCrossFadesJob = new JobHandle();
+            }
 
             m_LODParamsToCameraID.TryAdd(lodHash, new AnimatedFadeData
             {

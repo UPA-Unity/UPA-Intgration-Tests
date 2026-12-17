@@ -1,13 +1,12 @@
 #if UNITY_EDITOR && ENABLE_INPUT_SYSTEM
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEngine.InputSystem.Editor;
 
 namespace UnityEngine.InputSystem.Plugins.InputForUI
 {
-    // Unlike InputSystemProvider we want the verifier to register itself directly on code reload in editor.
-    [InitializeOnLoad]
-    internal class InputActionAssetVerifier : ProjectWideActionsAsset.IInputActionAssetVerifier
+    internal partial class InputActionAssetVerifier : ProjectWideActionsAsset.IInputActionAssetVerifier
     {
         public enum ReportPolicy
         {
@@ -19,7 +18,8 @@ namespace UnityEngine.InputSystem.Plugins.InputForUI
         // as a setting type of value.
         public static ReportPolicy DefaultReportPolicy = ReportPolicy.SuppressChildErrors;
 
-        static InputActionAssetVerifier()
+        [OnCodeInitializing]
+        private static void Register()
         {
             // Register an InputActionAsset verifier for this plugin.
             ProjectWideActionsAsset.RegisterInputActionAssetVerifier(() => new InputActionAssetVerifier());

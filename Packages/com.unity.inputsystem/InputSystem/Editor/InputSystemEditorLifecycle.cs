@@ -12,29 +12,51 @@ namespace UnityEngine.InputSystem.Editor
     /// </summary>
     /// <remarks>
     /// These callbacks are kept out of <see cref="InputSystemEditorInitializer"/> on purpose. Lifecycle methods are
-    /// registered as soon as their assembly loads, by calling into the class that declares them, which would run that
-    /// class's static constructor - and with it the whole Input System initialization - long before
-    /// <c>[InitializeOnLoad]</c>. For the same reason, nothing here touches <see cref="InputSystemEditorInitializer"/>
-    /// before the Input System has been initialized.
+    /// registered as soon as their assembly loads, by calling into the class that declares them, which runs that
+    /// class's static constructor if it has one. Keeping them here means nothing touches
+    /// <see cref="InputSystemEditorInitializer"/> before <see cref="OnCodeInitializing"/> initializes the Input System.
+    ///
+    /// <see cref="OnCodeInitializing"/> is the only <c>[OnCodeInitializing]</c> method in this assembly. Methods with
+    /// the same lifecycle attribute run in no particular order within an assembly, so the Editor features that need
+    /// setting up when code loads are called from it, in order, after the Input System is initialized. Assemblies
+    /// that reference this one, such as the InputForUI plugin, run their <c>[OnCodeInitializing]</c> methods
+    /// afterwards, and every assembly's run before any <c>[InitializeOnLoad]</c> static constructor. So user code
+    /// that registers layouts from <c>[InitializeOnLoad]</c> finds the Input System initialized.
     /// </remarks>
     internal static partial class InputSystemEditorLifecycle
     {
+        [OnCodeInitializing]
+        private static void OnCodeInitializing()
+        {
+            // Runs when the Editor starts and after every code reload, once Unity has restored the serialized
+            // InputSystemStateManager, so its saved state can be restored here.
+            InputSystemEditorInitializer.InitializeInEditor();
+
+            InputSystemPackageControl.SubscribePackageManagerEvent();
+            InputSystemPluginControl.ScheduleCheckForExtension();
+            TouchSimulationEditorInitializer.RegisterSettingsHandlers();
+            HID.Editor.HIDSupportEditorInitializer.AddDeviceToolbarButton();
+            #if UNITY_INPUT_SYSTEM_ENABLE_UI
+            UI.Editor.InputSystemUIInputModuleEditor.OverrideInputModuleComponent();
+            #endif
+            AdvancedDropdownWindow.CloseOpenWindowsAfterCodeLoad();
+        }
+
         // The play mode lifecycle callbacks run on more occasions than the EditorApplication play mode state event
         // did: around code reloads, and when the Editor starts or quits. InputSystemEditorInitializer.OnPlayModeChange
         // only handles actual round trips between Edit mode and Play mode, so the methods below filter out the other
         // occasions.
         //
-        // [OnEnteringPlayMode] also runs before the first scene loads, and [OnExitingPlayMode] after the scene is
-        // destroyed. Entering and exiting are handled after the first scene loads and from Application.quitting
-        // instead, which is where the event used to be raised.
+        // [OnEnteringPlayMode] runs before the first scene loads, and [OnExitingPlayMode] after the scene is destroyed.
+        // Play mode is set up in OnEnteringPlayMode, but the EnteredPlayMode and ExitingPlayMode changes are raised
+        // after the first scene loads and from Application.quitting, which is where the event used to be raised.
 
         /// <summary>
         /// The state manager to track play mode transitions with, or <c>null</c> if they shouldn't be handled.
         /// </summary>
         /// <remarks>
         /// <see cref="InputSystem.s_Manager"/> is checked first because it is only set once
-        /// <see cref="InputSystemEditorInitializer"/> has initialized the Input System, and some lifecycle callbacks run
-        /// before <c>[InitializeOnLoad]</c>.
+        /// <see cref="OnCodeInitializing"/> has initialized the Input System.
         ///
         /// Tests that install their own runtime (see <c>InputTestFixture</c>) simulate play mode changes by calling
         /// <see cref="InputSystemEditorInitializer.OnPlayModeChange"/> themselves, so actual changes are left alone
@@ -67,12 +89,25 @@ namespace UnityEngine.InputSystem.Editor
             // Also runs when Play mode is re-entered after a code reload in Play mode, which removes event handlers.
             Application.quitting -= OnApplicationQuitting;
             Application.quitting += OnApplicationQuitting;
+
+            // That re-entry isn't a transition. OnCodeInitializing has run by then, so it's the transition state that
+            // filters it out.
+            var stateManager = stateManagerForPlayModeChanges;
+            if (stateManager == null ||
+                stateManager.playModeTransition != InputSystemStateManager.PlayModeTransition.ExitedEditMode)
+                return;
+
+            // Runs before the first scene loads, so Awake and OnEnable see the reset state, devices and enabled
+            // project-wide actions, whether or not entering Play mode reloaded code. The transition itself completes
+            // in OnFirstSceneLoaded.
+            InputSystemEditorInitializer.ResetStaticsForPlayMode();
+            InputSystemEditorInitializer.PrepareForPlayMode();
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void OnFirstSceneLoaded()
         {
-            // Runs every time Play mode is entered, also without a domain or scene reload, but not after a code
+            // Runs every time Play mode is entered, also without a code or scene reload, but not after a code
             // reload in Play mode.
             var stateManager = stateManagerForPlayModeChanges;
             if (stateManager == null ||
@@ -131,10 +166,10 @@ namespace UnityEngine.InputSystem.Editor
         [OnCodeDeinitializing]
         private static void OnCodeDeinitializing()
         {
-            // Runs right before Unity serializes managed objects for a code reload. Without an initialized Input System,
-            // there's no state to save.
+            // Runs right before Unity serializes managed objects for a code reload, and when the Editor quits. Without
+            // an initialized Input System, there's no state to save.
             if (InputSystem.s_Manager != null)
-                InputSystemEditorInitializer.SaveStateForCodeReload();
+                InputSystemEditorInitializer.DeinitializeInEditor();
         }
     }
 }

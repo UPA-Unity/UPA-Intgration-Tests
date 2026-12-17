@@ -16,6 +16,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Unity.CrossModule.PlayMode.Tests.Editor")]
 [assembly: InternalsVisibleTo("UnityEngine.TestTools.Graphics")]
 [assembly: InternalsVisibleTo("UnityEditor.TestTools.Graphics")]
+[assembly: InternalsVisibleTo("Unity.TestFramework.UTPReporter")]
 [assembly: InternalsVisibleTo("Unity.TestFramework.UTPReporter.Editor")]
 [assembly: InternalsVisibleTo("Unity.TestFramework.UTPReporter.Tests")]
 

@@ -19,7 +19,7 @@ namespace UnityEditor.Rendering.Universal.Tests
         [TestCase(MixedLightingMode.IndirectOnly, MixedLightingSetup.None)]
         public void AMixedShadowCastingLight_SelectsItsMixedLightingMode(MixedLightingMode mode, MixedLightingSetup expected)
         {
-            var setup = ForwardLights.ResolveMixedLightingSetup(MixedLightingSetup.None, Baked(LightmapBakeType.Mixed, mode), LightShadows.Soft);
+            var setup = MixedLightingUtils.ResolveMixedLightingSetup(MixedLightingSetup.None, Baked(LightmapBakeType.Mixed, mode), LightShadows.Soft);
             Assert.AreEqual(expected, setup);
         }
 
@@ -28,14 +28,25 @@ namespace UnityEditor.Rendering.Universal.Tests
         [TestCase(LightmapBakeType.Mixed, LightShadows.None)]
         public void ALightThatIsNotMixedOrCastsNoShadows_LeavesMixedLightingOff(LightmapBakeType bakeType, LightShadows shadows)
         {
-            var setup = ForwardLights.ResolveMixedLightingSetup(MixedLightingSetup.None, Baked(bakeType, MixedLightingMode.Shadowmask), shadows);
+            var setup = MixedLightingUtils.ResolveMixedLightingSetup(MixedLightingSetup.None, Baked(bakeType, MixedLightingMode.Shadowmask), shadows);
+            Assert.AreEqual(MixedLightingSetup.None, setup);
+        }
+
+        // The build strips the mixed lighting variants for a light whose baking output is stale (isBaked false).
+        [TestCase(MixedLightingMode.Shadowmask)]
+        [TestCase(MixedLightingMode.Subtractive)]
+        public void AMixedLightThatIsNotBaked_LeavesMixedLightingOff(MixedLightingMode mode)
+        {
+            var bakingOutput = Baked(LightmapBakeType.Mixed, mode);
+            bakingOutput.isBaked = false;
+            var setup = MixedLightingUtils.ResolveMixedLightingSetup(MixedLightingSetup.None, bakingOutput, LightShadows.Soft);
             Assert.AreEqual(MixedLightingSetup.None, setup);
         }
 
         [Test]
         public void TheFirstMixedLight_DecidesTheMode()
         {
-            var setup = ForwardLights.ResolveMixedLightingSetup(MixedLightingSetup.Subtractive, Baked(LightmapBakeType.Mixed, MixedLightingMode.Shadowmask), LightShadows.Soft);
+            var setup = MixedLightingUtils.ResolveMixedLightingSetup(MixedLightingSetup.Subtractive, Baked(LightmapBakeType.Mixed, MixedLightingMode.Shadowmask), LightShadows.Soft);
             Assert.AreEqual(MixedLightingSetup.Subtractive, setup);
         }
 
@@ -48,7 +59,7 @@ namespace UnityEditor.Rendering.Universal.Tests
         public void EachMixedLightingMode_EnablesItsShaderKeywords(MixedLightingSetup setup, ShadowmaskMode shadowmaskMode,
             bool lightmapShadowMixing, bool shadowsShadowMask, bool mixedLightingSubtractive)
         {
-            var keywords = ForwardLights.GetMixedLightingKeywords(true, setup, shadowmaskMode);
+            var keywords = MixedLightingUtils.GetMixedLightingKeywords(true, setup, shadowmaskMode);
             Assert.AreEqual(lightmapShadowMixing, keywords.lightmapShadowMixing, "LIGHTMAP_SHADOW_MIXING");
             Assert.AreEqual(shadowsShadowMask, keywords.shadowsShadowMask, "SHADOWS_SHADOWMASK");
             Assert.AreEqual(mixedLightingSubtractive, keywords.mixedLightingSubtractive, "_MIXED_LIGHTING_SUBTRACTIVE");
@@ -58,7 +69,7 @@ namespace UnityEditor.Rendering.Universal.Tests
         [TestCase(MixedLightingSetup.Subtractive)]
         public void AnAssetWithoutMixedLighting_EnablesNoMixedLightingKeywords(MixedLightingSetup setup)
         {
-            var keywords = ForwardLights.GetMixedLightingKeywords(false, setup, ShadowmaskMode.Shadowmask);
+            var keywords = MixedLightingUtils.GetMixedLightingKeywords(false, setup, ShadowmaskMode.Shadowmask);
             Assert.IsFalse(keywords.lightmapShadowMixing || keywords.shadowsShadowMask || keywords.mixedLightingSubtractive);
         }
     }

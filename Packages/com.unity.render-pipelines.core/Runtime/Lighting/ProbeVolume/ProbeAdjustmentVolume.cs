@@ -4,7 +4,8 @@ namespace UnityEngine.Rendering
     /// <summary>
     /// A marker to adjust probes in an area of the scene.
     /// </summary>
-    [CoreRPHelpURL("probevolumes-adjustment-volume-component-reference", "com.unity.render-pipelines.high-definition")]
+    [PipelineHelpURL("UniversalRenderPipelineAsset", "urp/probevolumes-adjustment-volume-component-reference")]
+    [PipelineHelpURL("HDRenderPipelineAsset", "probevolumes-adjustment-volume-component-reference")]
     [ExecuteAlways]
     [AddComponentMenu("Rendering/Probe Adjustment Volume")]
     public partial class ProbeAdjustmentVolume : MonoBehaviour, ISerializationCallbackReceiver

@@ -381,6 +381,7 @@ namespace UnityEngine.Rendering.Universal
                     output.importInfo.volumeDepth = cameraData.targetTexture.volumeDepth;
                     output.importInfo.msaaSamples = cameraData.targetTexture.antiAliasing;
                     output.importInfo.format = cameraData.targetTexture.graphicsFormat;
+                    output.importInfo.bindMS = cameraData.targetTexture.bindTextureMS && output.importInfo.msaaSamples > 1;
                     output.importInfo.isMemoryless = cameraData.backbufferColor.isMemoryless;
 
                     output.importInfoDepth = output.importInfo;

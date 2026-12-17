@@ -43,5 +43,8 @@ namespace UnityEditor.TestTools.TestRunner.UnityTestProtocol
 
         public void Record(string name, DateTime startUtc, DateTime endUtc) =>
             SpanContext.RecordCustom(name, CustomSpan.ToUnixMs(startUtc), CustomSpan.ToUnixMs(endUtc));
+
+        public void Publish(string path, bool allowOverwrite) =>
+            m_UtpMessageReporter.ReportArtifactPublished(path, allowOverwrite, SpanContext.CurrentSpanId);
     }
 }

@@ -33,6 +33,8 @@ namespace UnityEditor.Rendering.Universal.Tests
             // URP 2D-only globals, empty so disabled.
             // typeof(GlobalShaderVariablesOnly2D),
             typeof(GlobalShaderVariablesOnly3D),
+            // Inline in GlobalShaderVariablesOnly3D, declared by Core's ShaderVariablesProbeVolumes.cs.hlsl.
+            typeof(GlobalShaderVariablesProbeVolumes),
         };
 
         // Types packing identically in C# and across every graphics backend we support.
@@ -68,6 +70,12 @@ namespace UnityEditor.Rendering.Universal.Tests
 
         // The define URP declares its global constant buffer under, so the layout the hlsl is read for.
         const string k_GlobalConstantBufferDefine = "URP_GLOBAL_CONSTANT_BUFFER_ACTIVE";
+
+        // Besides include guards, the only condition a member may sit under: it only depends on the graphics API.
+        static readonly Regex k_GlobalConstantBufferCondition = new Regex(
+            @"^#if\s+defined\s*\(\s*" + k_GlobalConstantBufferDefine + @"\s*\)$|^#ifdef\s+" + k_GlobalConstantBufferDefine + "$");
+
+        static readonly Regex k_HlslIncludeGuard = new Regex(@"^#ifndef\s+(\w+)$");
 
         [Test]
         public void FieldTypesAreConstantBufferSafe([ValueSource(nameof(k_LayoutTypes))] Type layoutType)
@@ -123,6 +131,31 @@ namespace UnityEditor.Rendering.Universal.Tests
             });
         }
 
+        // ProbeVolumesBridge copies Core's struct byte for byte, and Core's generated HLSL can lag behind its C#.
+        [Test]
+        public void ProbeVolumesMatchCoreStruct()
+        {
+            var coreType = typeof(UnityEngine.Rendering.ShaderVariablesProbeVolumes);
+            var urpType = typeof(GlobalShaderVariablesProbeVolumes);
+
+            Assert.That(FieldLayout(urpType), Is.EqualTo(FieldLayout(coreType)),
+                $"{urpType.Name} must declare the fields of Core's {coreType.Name}, with the same types and offsets.");
+            Assert.That(Marshal.SizeOf(urpType), Is.EqualTo(Marshal.SizeOf(coreType)));
+        }
+
+        static List<string> FieldLayout(Type type)
+        {
+            var layout = new List<string>();
+            foreach (var field in type.GetFields(k_FieldFlags))
+            {
+                int offset = Marshal.OffsetOf(type, field.Name).ToInt32();
+                layout.Add($"{offset:D4} {field.FieldType.Name} {field.Name}");
+            }
+
+            layout.Sort(StringComparer.Ordinal);
+            return layout;
+        }
+
         // A field with no bit would never be pushed after the first ResetToDefault, and a bit with no field is dead.
         // Neither shows up as a compile error, so the correspondence is checked here instead.
         [TestCase(typeof(GlobalShaderVariablesBase), typeof(GlobalShaderVariablesBaseDirty))]
@@ -151,8 +184,8 @@ namespace UnityEditor.Rendering.Universal.Tests
                 "bit of the same name, and every bit needs a matching field.");
         }
 
-        // All is written as an exact mask derived from the last declared bit, so adding a variable without moving it
-        // would leave that variable out of every ResetToDefault push. Nothing else catches that.
+        // All is an exact mask, derived from the last declared bit or uint.MaxValue once every bit is used, so a variable
+        // added without updating it would be left out of every ResetToDefault push. Nothing else catches that.
         [TestCase(typeof(GlobalShaderVariablesBaseDirty))]
         // URP 2D-only globals, empty so disabled.
         // [TestCase(typeof(GlobalShaderVariablesOnly2DDirty))]
@@ -238,7 +271,9 @@ namespace UnityEditor.Rendering.Universal.Tests
             var fields = new HashSet<string>();
             foreach (var field in layoutType.GetFields(k_FieldFlags))
             {
-                if (!field.Name.StartsWith("_URPPadding", StringComparison.Ordinal))
+                // Core fills _ProbeVolumes as a whole, render graph passes have no use for its members.
+                if (field.Name != nameof(GlobalShaderVariablesOnly3D._ProbeVolumes) &&
+                    !field.Name.StartsWith("_URPPadding", StringComparison.Ordinal))
                     fields.Add($"{field.FieldType.Name} {field.Name}");
             }
 
@@ -362,10 +397,20 @@ namespace UnityEditor.Rendering.Universal.Tests
             Assert.That(package, Is.Not.Null, "Could not resolve the URP package from its runtime assembly.");
 
             var path = Path.Combine(package.resolvedPath, "ShaderLibrary", "GlobalShaderVariables.hlsl");
-            Assert.That(File.Exists(path), Is.True, $"Could not find {path}.");
 
             var declarations = new List<string>();
             var defines = new Dictionary<string, int>();
+            ParseHlslDeclarations(path, declarations, defines);
+            return declarations;
+        }
+
+        // A file included inside the buffer, like Core's ShaderVariablesProbeVolumes.cs.hlsl.
+        static readonly Regex k_HlslInclude = new Regex(@"^#include\s+""(Packages/[^""]+)""");
+
+        static void ParseHlslDeclarations(string path, List<string> declarations, Dictionary<string, int> defines,
+            bool insideBuffer = false)
+        {
+            Assert.That(File.Exists(path), Is.True, $"Could not find {path}.");
 
             // A member can be declared once per branch of a conditional, when only its precision changes. The layout
             // read here is the one declared under URP_GLOBAL_CONSTANT_BUFFER_ACTIVE, so the branch taken is the one that
@@ -373,7 +418,10 @@ namespace UnityEditor.Rendering.Universal.Tests
             var conditions = new List<string>();
             bool skipping = false;
 
-            foreach (var rawLine in File.ReadAllLines(path))
+            string[] lines = File.ReadAllLines(path);
+            var includeGuards = FindIncludeGuards(lines);
+
+            foreach (var rawLine in lines)
             {
                 var line = rawLine;
 
@@ -382,8 +430,26 @@ namespace UnityEditor.Rendering.Universal.Tests
                     line = line.Substring(0, comment);
 
                 var trimmed = line.TrimStart();
+                if (trimmed.StartsWith("CBUFFER_START", StringComparison.Ordinal))
+                    insideBuffer = true;
+                else if (trimmed.StartsWith("CBUFFER_END", StringComparison.Ordinal))
+                    insideBuffer = false;
+
                 if (trimmed.StartsWith("#", StringComparison.Ordinal))
                 {
+                    var include = k_HlslInclude.Match(trimmed);
+                    if (include.Success && insideBuffer && !skipping)
+                    {
+                        AssertLayoutNeutral(conditions, includeGuards, path, trimmed.TrimEnd());
+
+                        string assetPath = include.Groups[1].Value;
+                        var includedPackage = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(assetPath);
+                        Assert.That(includedPackage, Is.Not.Null, $"Could not resolve the package of {assetPath}.");
+                        string relativePath = assetPath.Substring(includedPackage.assetPath.Length + 1);
+                        string includedPath = Path.Combine(includedPackage.resolvedPath, relativePath);
+                        ParseHlslDeclarations(includedPath, declarations, defines, insideBuffer: true);
+                    }
+
                     // Kept so an array length can name one, they are declared before the members that use them.
                     var define = k_HlslDefine.Match(trimmed.TrimEnd());
                     if (define.Success)
@@ -420,7 +486,8 @@ namespace UnityEditor.Rendering.Universal.Tests
                     continue;
                 }
 
-                if (skipping)
+                // Loose uniforms declared next to the buffer are not part of its layout.
+                if (skipping || !insideBuffer)
                     continue;
 
                 var match = k_HlslDeclaration.Match(line);
@@ -431,6 +498,8 @@ namespace UnityEditor.Rendering.Universal.Tests
                 var hlslName = match.Groups[2].Value;
                 var arrayLength = match.Groups[3];
 
+                AssertLayoutNeutral(conditions, includeGuards, path, $"{hlslType} {hlslName};");
+
                 Assert.That(k_HlslTypeNames.ContainsValue(hlslType), Is.True,
                     $"GlobalShaderVariables.hlsl declares '{hlslType} {hlslName};' but '{hlslType}' has no entry in " +
                     $"k_HlslTypeNames. Register it there and in k_AllowedFieldTypes.");
@@ -439,8 +508,33 @@ namespace UnityEditor.Rendering.Universal.Tests
                     ? $"{hlslType} {hlslName}[{ResolveArrayLength(arrayLength.Value, defines, hlslName)}]"
                     : $"{hlslType} {hlslName}");
             }
+        }
 
-            return declarations;
+        // "#ifndef X" right before "#define X".
+        static HashSet<string> FindIncludeGuards(string[] lines)
+        {
+            var guards = new HashSet<string>();
+            for (int i = 0; i + 1 < lines.Length; ++i)
+            {
+                var guard = k_HlslIncludeGuard.Match(lines[i].Trim());
+                if (guard.Success && lines[i + 1].Trim() == "#define " + guard.Groups[1].Value)
+                    guards.Add(guard.Value);
+            }
+
+            return guards;
+        }
+
+        // C# fills one layout for every variant: a member under a keyword would shift the later ones in the others.
+        static void AssertLayoutNeutral(List<string> conditions, HashSet<string> includeGuards, string path, string declaration)
+        {
+            foreach (var rawCondition in conditions)
+            {
+                var condition = rawCondition.TrimEnd();
+                Assert.That(includeGuards.Contains(condition) || k_GlobalConstantBufferCondition.IsMatch(condition), Is.True,
+                    $"{Path.GetFileName(path)} has '{declaration}' inside the buffer under '{condition}'. A member may " +
+                    $"only depend on {k_GlobalConstantBufferDefine}: declare it unconditionally and keep the condition on " +
+                    "the code that reads it.");
+            }
         }
 
         // Turns a length like "MAX_SHADOW_CASCADES + 1" into a number, so a drift between the hlsl array and the C#

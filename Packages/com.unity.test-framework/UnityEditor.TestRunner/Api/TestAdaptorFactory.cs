@@ -13,7 +13,8 @@ namespace UnityEditor.TestTools.TestRunner.Api
         private Dictionary<string, TestResultAdaptor> m_TestResultAdaptorCache = new Dictionary<string, TestResultAdaptor>();
         public ITestAdaptor Create(ITest test)
         {
-            var cacheKey = string.Concat(test.GetUniqueName(),test.Properties.Get("platform"));
+            var uniqueName = test.GetUniqueName();
+            var cacheKey = string.Concat(uniqueName, test.Properties.Get("platform"));
             if (test.Properties.ContainsKey("platform"))
             {
                 cacheKey = string.Concat(cacheKey, test.Properties.Get("platform"));
@@ -24,7 +25,7 @@ namespace UnityEditor.TestTools.TestRunner.Api
                 return m_TestAdaptorCache[cacheKey];
             }
 
-            var adaptor = new TestAdaptor(test, test.Tests.Select(Create).ToArray());
+            var adaptor = new TestAdaptor(test, test.Tests.Select(Create).ToArray(), uniqueName);
             foreach (var child in adaptor.Children)
             {
                 (child as TestAdaptor).SetParent(adaptor);

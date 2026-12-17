@@ -9,5 +9,6 @@ namespace UnityEditor.TestTools.TestRunner.UnityTestProtocol
         void ReportTestRunStarted(ITestAdaptor testsToRun);
         void ReportTestRunFinished(ITestResultAdaptor testResults);
         void ReportTestStarted(ITestAdaptor test);
+        void ReportArtifactPublished(string path, bool allowOverwrite, string parentSpanId);
     }
 }

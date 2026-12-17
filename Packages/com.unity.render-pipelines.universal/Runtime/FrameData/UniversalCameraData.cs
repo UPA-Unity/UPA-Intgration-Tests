@@ -498,27 +498,12 @@ namespace UnityEngine.Rendering.Universal
 
         /// <summary>
         /// Returns true if the STP upscaler has been requested
-        /// Use IsSTPEnabled() to ensure that STP upscaler is active at runtime, it necessitates TAA pre-processing
         /// </summary>
         /// <returns>True if STP is requested</returns>
         internal bool IsSTPRequested()
         {
             return (imageScalingMode == ImageScalingMode.Upscaling) &&
                 (resolvedUpscalerHash == UniversalRenderPipeline.k_UpscalerHash_STP);
-        }
-
-        /// <summary>
-        /// Returns true if the pipeline and the given camera are configured to render with the STP upscaler
-        ///
-        /// When STP runs, it relies on much of the existing TAA infrastructure provided by URP's native TAA. Due to this, URP forces the anti-aliasing mode to
-        /// TAA when STP is requested to ensure that most TAA logic remains active. A side effect of this behavior is that STP inherits all of the same configuration
-        /// restrictions as TAA and effectively cannot run if IsTemporalAAEnabled() returns false. The post processing pass logic that executes STP handles this
-        /// situation and STP should behave identically to TAA in cases where TAA support requirements aren't met at runtime.
-        /// </summary>
-        /// <returns>True if STP is enabled</returns>
-        internal bool IsSTPEnabled()
-        {
-            return IsSTPRequested() && IsTemporalAAEnabled();
         }
 
         /// <summary>
@@ -624,11 +609,6 @@ namespace UnityEngine.Rendering.Universal
         internal TaaHistory taaHistory;
 
         /// <summary>
-        /// The STP history data. It contains both persistent state and textures.
-        /// </summary>
-        internal StpHistory stpHistory;
-
-        /// <summary>
         /// Post-upscale alpha history for the alpha upscale pass that runs after color-only upscalers.
         /// </summary>
         internal AlphaUpscaleHistory alphaUpscaleHistory;
@@ -726,7 +706,6 @@ namespace UnityEngine.Rendering.Universal
             worldSpaceCameraPos = default;
             backgroundColor = Color.black;
             taaHistory = null;
-            stpHistory = null;
             alphaUpscaleHistory = null;
             taaSettings = default;
             resetHistoryRequested = false;

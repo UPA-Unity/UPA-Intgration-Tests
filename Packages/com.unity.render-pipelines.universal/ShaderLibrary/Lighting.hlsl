@@ -52,6 +52,12 @@ URP_LIGHT_ACCUM3 LightingSpecular(URP_LIGHT_ACCUM3 lightColor, half3 lightDir, h
     return lightColor * specularReflection * INV_PI;
 }
 
+#if (UNITY_PLATFORM_META_QUEST)
+// The early return inside the [branch] below makes FXC report the return value as potentially uninitialized (X4000).
+#pragma warning (push)
+#pragma warning (disable : 4000)
+#endif
+
 URP_LIGHT_ACCUM3 LightingPhysicallyBased(BRDFData brdfData, BRDFData brdfDataClearCoat,
     URP_LIGHT_ACCUM3 lightColor, half3 lightDirectionWS, float lightAttenuation,
     half3 normalWS, half3 viewDirectionWS,
@@ -100,6 +106,10 @@ URP_LIGHT_ACCUM3 LightingPhysicallyBased(BRDFData brdfData, BRDFData brdfDataCle
 #endif
     return 0.0;
 }
+
+#if (UNITY_PLATFORM_META_QUEST)
+#pragma warning (pop)
+#endif
 
 
 URP_LIGHT_ACCUM3 LightingPhysicallyBased(BRDFData brdfData, BRDFData brdfDataClearCoat, Light light, half3 normalWS, half3 viewDirectionWS, half clearCoatMask, bool useSpecularHighlights, bool useClearCoat)

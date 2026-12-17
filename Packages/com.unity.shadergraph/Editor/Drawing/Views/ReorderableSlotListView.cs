@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEditor.Graphing;
 using UnityEditorInternal;
+using UnityEditor.UIElements;
 
 namespace UnityEditor.ShaderGraph.Drawing
 {

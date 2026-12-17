@@ -305,10 +305,15 @@ struct GraniteLODLookupData
 
 
 #if (GRA_TEXTURE_ARRAY_SUPPORT==1)
+
     gra_Float4 GranitePrivate_SampleArray(in GraniteCacheTexture tex, in gra_Float3 texCoord)
     {
     #if (GRA_HLSL_5 == 1) || (GRA_HLSL_4 == 1)
-        return tex.TextureArray.Sample(tex.Sampler, texCoord);
+        #if GRA_VERTEX_SHADER
+            return tex.TextureArray.SampleLevel(tex.Sampler, texCoord, 0);
+        #else
+            return tex.TextureArray.Sample(tex.Sampler, texCoord);
+        #endif
     #elif (GRA_GLSL_330 == 1)
         return texture(tex, texCoord);
     #else
@@ -341,7 +346,11 @@ struct GraniteLODLookupData
     gra_Float4 GranitePrivate_Sample(in GraniteCacheTexture tex, in gra_Float2 texCoord)
     {
     #if (GRA_HLSL_5 == 1) || (GRA_HLSL_4 == 1)
-        return tex.Texture.Sample(tex.Sampler,texCoord);
+        #if GRA_VERTEX_SHADER
+            return tex.Texture.SampleLevel(tex.Sampler,texCoord,0);
+        #else
+            return tex.Texture.Sample(tex.Sampler,texCoord);
+        #endif
     #elif (GRA_HLSL_3 == 1)
         return tex2D(tex,texCoord);
     #elif (GRA_GLSL_120 == 1) || (GRA_GLSL_130 == 1)

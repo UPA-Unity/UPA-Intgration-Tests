@@ -106,5 +106,17 @@ namespace UnityEngine.Rendering.Universal
             get => m_ExposureDebugViewPS;
             set => this.SetValueAndNotify(ref m_ExposureDebugViewPS, value, nameof(m_ExposureDebugViewPS));
         }
+#if DYNAMIC_AMBIENT_PROBE
+
+        [SerializeField]
+        [ResourcePath("Shaders/Debug/CubemapCrossDebug.shader")]
+        Shader m_CubemapCrossDebugPS;
+
+        internal Shader cubemapCrossDebugPS
+        {
+            get => m_CubemapCrossDebugPS;
+            set => this.SetValueAndNotify(ref m_CubemapCrossDebugPS, value, nameof(m_CubemapCrossDebugPS));
+        }
+#endif
     }
 }

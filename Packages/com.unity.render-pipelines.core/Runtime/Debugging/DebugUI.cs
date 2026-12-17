@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine.Assertions;
 #if ENABLE_RENDERING_DEBUGGER_UI
 using UnityEngine.UIElements;
@@ -41,14 +42,11 @@ namespace UnityEngine.Rendering
         /// <param name="scheduledItemCreator">Callback that creates the ScheduledItem.</param>
         internal static void ScheduleTracked(this DebugUI.Widget widget, VisualElement element,  Func<IVisualElementScheduledItem> scheduledItemCreator)
         {
-            ScheduleTracked(widget, element, widget.m_Context, scheduledItemCreator);
+            ScheduleTracked(widget, element, widget.buildContext, scheduledItemCreator);
         }
 
         /// <summary>
-        /// Utility to add a scheduled item to the panel's tracker, using an explicit context for Add/Remove
-        /// rather than reading widget.m_Context lazily. Use this when the same widget instance may be
-        /// rendered into multiple panels (which mutates m_Context), and you want this scheduled item
-        /// tracked under a specific context.
+        /// Utility to add a scheduled item to the panel's tracker, using an explicit context for Add/Remove.
         /// </summary>
         internal static void ScheduleTracked(this DebugUI.Widget widget, VisualElement element, DebugUI.Context context, Func<IVisualElementScheduledItem> scheduledItemCreator)
         {
@@ -233,22 +231,22 @@ namespace UnityEngine.Rendering
             [Obsolete("m_RequiresLegacyStateHandling is deprecated and will be removed in a future release. The legacy DebugState system it supported has been removed, so it's always false. #from(7000.1)")]
             protected internal bool m_RequiresLegacyStateHandling = false;
 
-            void UpdateElementVisibility()
+            void UpdateElementVisibility(VisualElement element, Context context)
             {
-                if (m_IsHiddenBySearchFilter)
+                if (m_IsHiddenBySearchFilter && context == Context.Editor)
                 {
-                    m_VisualElement.style.display = DisplayStyle.None;
+                    element.style.display = DisplayStyle.None;
                     return;
                 }
 
                 if (keepLayoutWhenHidden)
                 {
-                    m_VisualElement.style.display = DisplayStyle.Flex;
-                    m_VisualElement.style.visibility = isHidden ? Visibility.Hidden : Visibility.Visible;
+                    element.style.display = DisplayStyle.Flex;
+                    element.style.visibility = isHidden ? Visibility.Hidden : Visibility.Visible;
                 }
                 else
                 {
-                    m_VisualElement.style.display = isHidden ? DisplayStyle.None : DisplayStyle.Flex;
+                    element.style.display = isHidden ? DisplayStyle.None : DisplayStyle.Flex;
                 }
             }
 
@@ -268,7 +266,7 @@ namespace UnityEngine.Rendering
             // whenever the window is resized, or the tab/panel divider is moved.
             internal void CustomAlignBaseFieldLabelWhenResized(VisualElement label)
             {
-                if (m_Context == Context.Editor)
+                if (buildContext == Context.Editor)
                 {
                     label.RegisterCallbackOnce<AttachToPanelEvent>(panelEvt =>
                     {
@@ -276,7 +274,7 @@ namespace UnityEngine.Rendering
                         var contentPanel = panelEvt.destinationPanel.visualTree.Q<VisualElement>("debug-window-tab-container");
                         contentPanel.RegisterCallback<GeometryChangedEvent>(geometryEvt =>
                         {
-                            CustomAlignBaseFieldLabel(label, geometryEvt.newRect.width);
+                            CustomAlignBaseFieldLabel(label, Context.Editor, geometryEvt.newRect.width);
                         });
                     });
                 }
@@ -286,12 +284,12 @@ namespace UnityEngine.Rendering
             // 1. In runtime context, where UIE.BaseField<T> alignment logic is disabled
             // 2. In any context, for elements that do not inherit from UIE.BaseField<T>, but we still want
             //    to align them, such as DebugUI.Value and DebugUI.ProgressBar.
-            internal void CustomAlignBaseFieldLabel(VisualElement label, float width = 0f)
+            internal void CustomAlignBaseFieldLabel(VisualElement label, Context context, float width = 0f)
             {
                 if (label != null)
                 {
                     int indentationLevel = ComputeIndentationLevel();
-                    if (m_Context == Context.Runtime)
+                    if (context == Context.Runtime)
                     {
                         // NOTE: In the runtime we don't care about the window width, just use a fixed label width.
                         const float kLabelBaseWidth = 330f;
@@ -314,37 +312,50 @@ namespace UnityEngine.Rendering
 
             internal VisualElement ToVisualElement(Context context)
             {
-                m_Context = context;
-                m_VisualElement = Create();
+                m_BuildContext = context;
+                try
+                {
+                    return CreateVisualElement(context);
+                }
+                finally
+                {
+                    m_BuildContext = Context.Invalid;
+                }
+            }
 
-                if (m_VisualElement == null)
+            VisualElement CreateVisualElement(Context context)
+            {
+                var element = Create();
+
+                if (element == null)
                 {
                     Debug.LogWarning($"Unable to create a Visual Element for type {GetType()}");
                     return null;
                 }
-                m_VisualElement.AddToClassList("unity-inspector-element");
-                m_VisualElement.name = displayName;
-                m_VisualElement.tooltip = tooltip;
+                element.AddToClassList("unity-inspector-element");
+                element.name = displayName;
+                element.tooltip = tooltip;
+                element.userData = this;
 
-                UpdateElementVisibility();
-                this.ScheduleTracked(m_VisualElement, () => m_VisualElement.schedule.Execute(UpdateElementVisibility).Every(100));
+                UpdateElementVisibility(element, context);
+                this.ScheduleTracked(element, context, () => element.schedule.Execute(() => UpdateElementVisibility(element, context)).Every(100));
 
                 // In runtime window, figure out indentation level to ensure field alignment
                 if (context == Context.Runtime)
                 {
-                    m_VisualElement.RegisterCallbackOnce<AttachToPanelEvent>(_ =>
+                    element.RegisterCallbackOnce<AttachToPanelEvent>(_ =>
                     {
-                        CustomAlignBaseFieldLabel(m_VisualElement.Q<Label>(classes: "unity-base-field__label"));
+                        CustomAlignBaseFieldLabel(element.Q<Label>(classes: "unity-base-field__label"), context);
                     });
                 }
 
                 // In runtime UI, attach focus handler for keyboard navigation & pinning
                 if (context.IsAnyRuntimeContext())
                 {
-                    VisualElement focusTarget = m_VisualElement;
+                    VisualElement focusTarget = element;
                     if (this is Foldout)
                     {
-                        focusTarget = m_VisualElement.Q<Toggle>();
+                        focusTarget = element.Q<Toggle>();
                     }
 
                     focusTarget?.RegisterCallback<FocusInEvent>(evt =>
@@ -378,14 +389,22 @@ namespace UnityEngine.Rendering
                     });
                 }
 
-                return m_VisualElement;
+                return element;
             }
 
-            // Root visual element of the widget, valid after it has been initialized by calling ToVisualElement.
-            internal VisualElement m_VisualElement = null;
+            Context m_BuildContext = Context.Invalid;
 
-            // Context of the widget, valid after it has been initialized by calling ToVisualElement.
-            internal Context m_Context = Context.Invalid;
+            // A widget can be built for several UIs, so its context is only known while one of them is building it.
+            // Callbacks that run later must copy it to a local, and this property enforces that.
+            internal Context buildContext
+            {
+                get
+                {
+                    if (m_BuildContext == Context.Invalid)
+                        throw new InvalidOperationException($"{nameof(buildContext)} of {GetType().Name} '{displayName}' can only be read while its VisualElement is being created.");
+                    return m_BuildContext;
+                }
+            }
 #endif
 
             /// <summary>
@@ -659,7 +678,9 @@ namespace UnityEngine.Rendering
             /// <returns>The formatted value string.</returns>
             public virtual string FormatString(object value)
             {
-                return string.IsNullOrEmpty(formatString) ? $"{value}" : string.Format(formatString, value);
+                return string.IsNullOrEmpty(formatString)
+                    ? Convert.ToString(value, CultureInfo.InvariantCulture)
+                    : string.Format(CultureInfo.InvariantCulture, formatString, value);
             }
         }
 
@@ -688,7 +709,7 @@ namespace UnityEngine.Rendering
 
                 float clamped = Mathf.Clamp((float)value, min, max);
                 float percentage = Remap01(clamped, min, max);
-                return $"{percentage:P1}";
+                return (percentage * 100f).ToString("F1", CultureInfo.InvariantCulture) + "%";
             }
 
 #if ENABLE_RENDERING_DEBUGGER_UI
@@ -748,7 +769,7 @@ namespace UnityEngine.Rendering
                 var valueContainer = new UIElements.VisualElement();
                 valueContainer.AddToClassList("debug-window-valuetuple");
 
-                var label = new Label(displayName) { style = { minWidth = ValueTuple.GetLabelWidth(m_Context) }, };
+                var label = new Label(displayName) { style = { minWidth = ValueTuple.GetLabelWidth(buildContext) }, };
                 label.AddToClassList("debug-window-search-filter-target");
 
                 if (isHeader)
@@ -762,7 +783,7 @@ namespace UnityEngine.Rendering
                 foreach (var value in values)
                 {
                     value.isHeader = isHeader;
-                    var valueVisualElement = value.ToVisualElement(m_Context);
+                    var valueVisualElement = value.ToVisualElement(buildContext);
                     var valueLabel = valueVisualElement.Q<Label>(className: "debug-window-value-name");
                     if (valueLabel != null)
                         valueLabel.style.display = DisplayStyle.None; // With ValueTuples we don't want to show individual value names

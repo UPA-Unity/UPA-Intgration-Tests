@@ -147,6 +147,12 @@ half MainLightShadow(float4 shadowCoord, float3 positionWS, half4 shadowMask, ha
     return MainLightShadow(shadowCoord, positionWS, float3(0.0, 0.0, 0.0), shadowMask, occlusionProbeChannels, receiveShadows, surfaceTypeTransparent, GetMainLightCascadeIndex(positionWS), positionSS, true);
 }
 
+// Deprecated. Use MainLightShadow(shadowCoord, positionWS, normalWS, shadowMask, occlusionProbeChannels, receiveShadows, surfaceTypeTransparent, cascadeIndex, positionSS, usePCSS).
+half MainLightShadow(float4 shadowCoord, float3 positionWS, half4 shadowMask, half4 occlusionProbeChannels, bool receiveShadows, bool surfaceTypeTransparent, half cascadeIndex, float2 positionSS, bool usePCSS)
+{
+    return MainLightShadow(shadowCoord, positionWS, float3(0.0, 0.0, 0.0), shadowMask, occlusionProbeChannels, receiveShadows, surfaceTypeTransparent, cascadeIndex, positionSS, usePCSS);
+}
+
 // Deprecated. Use AdditionalLightShadow(lightIndex, positionWS, lightDirection, shadowMask, occlusionProbeChannels, receiveShadows).
 half AdditionalLightShadow(int lightIndex, float3 positionWS, half3 lightDirection, half4 shadowMask, half4 occlusionProbeChannels)
 {

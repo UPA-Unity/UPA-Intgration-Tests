@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using NUnit.Framework.Interfaces;
 using NUnit.Framework.Internal;
 using UnityEngine.TestRunner.NUnitExtensions.Filters;
@@ -10,6 +12,9 @@ namespace UnityEngine.TestRunner.NUnitExtensions
 {
     internal static class TestExtensions
     {
+        // Assembly.GetName allocates a new AssemblyName on every call, and full names are built for every node of every tree
+        static readonly ConditionalWeakTable<Assembly, string> k_AssemblyNames = new ConditionalWeakTable<Assembly, string>();
+
         private static List<string> ExtractFixtureCategories(ITest test)
         {
             var fixtureCategories = test.Properties[PropertyNames.Category].Cast<string>().ToList();
@@ -147,7 +152,7 @@ namespace UnityEngine.TestRunner.NUnitExtensions
                 return "[" + test.Name + "]";
             }
 
-            var assemblyId = typeInfo.Assembly.GetName().Name;
+            var assemblyId = k_AssemblyNames.GetValue(typeInfo.Assembly, assembly => assembly.GetName().Name);
             if (assemblyId == test.Name)
             {
                 return $"[{test.Name}]";

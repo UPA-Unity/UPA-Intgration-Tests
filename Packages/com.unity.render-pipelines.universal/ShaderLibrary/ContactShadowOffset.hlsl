@@ -8,13 +8,12 @@
 float ContactShadowOffsetDeviceDepth(float deviceDepth, float offset, float4 zBufferParams, float4 projectionParams,
     float4 orthoParams)
 {
-    // Some Mali GPUs lose negative offsets when these branches are flattened.
-    UNITY_BRANCH
     if (offset == 0.0)
         return deviceDepth;
 
     // Never move a surface more than halfway to the near or far plane, so it cannot pass through the near plane or
     // reach the far plane, near which the march treats depth as sky.
+    // Some Mali GPUs lose negative offsets when this branch is flattened.
     UNITY_BRANCH
     if (orthoParams.w != 0.0)
     {

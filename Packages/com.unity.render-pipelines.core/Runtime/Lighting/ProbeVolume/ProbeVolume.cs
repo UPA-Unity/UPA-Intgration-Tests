@@ -8,7 +8,8 @@ namespace UnityEngine.Rendering
     /// <summary>
     /// A marker to determine what area of the scene is considered by the Probe Volumes system
     /// </summary>
-    [CoreRPHelpURL("probevolumes-options-override-reference", "com.unity.render-pipelines.high-definition")]
+    [PipelineHelpURL("UniversalRenderPipelineAsset", "urp/probevolumes-inspector-reference")]
+    [PipelineHelpURL("HDRenderPipelineAsset", "probevolumes-inspector-reference")]
     [ExecuteAlways]
     [AddComponentMenu("Rendering/Adaptive Probe Volume")]
     public partial class ProbeVolume : MonoBehaviour

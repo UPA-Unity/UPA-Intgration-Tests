@@ -197,6 +197,9 @@ namespace UnityEngine.InputSystem
             var signals = m_MonitorsPerDevice[deviceIndex].signalled;
             var haveChangedSignalsBitfield = false;
 
+            // A state change from inside a monitor callback must not shift listeners under signals still pending.
+            var canEraseRemovedEntries = m_FiringNotificationsDepth == 0;
+
             var newEventMemoryRegion = new MemoryHelpers.BitRegion(newStateOffsetInBytes, 0, newStateSizeInBytes * 8);
             for (var i = 0; i < numMonitors; ++i)
             {
@@ -204,6 +207,9 @@ namespace UnityEngine.InputSystem
 
                 if (memoryRegion.sizeInBits == 0)
                 {
+                    if (!canEraseRemovedEntries)
+                        continue;
+
                     var listenerCount = numMonitors;
                     var memoryRegionCount = numMonitors;
                     m_MonitorsPerDevice[deviceIndex].listeners.EraseAtWithCapacity(ref listenerCount, i);
@@ -227,7 +233,8 @@ namespace UnityEngine.InputSystem
             if (haveChangedSignalsBitfield)
                 m_MonitorsPerDevice[deviceIndex].signalled = signals;
 
-            m_MonitorsPerDevice[deviceIndex].needToCompactArrays = false;
+            if (canEraseRemovedEntries)
+                m_MonitorsPerDevice[deviceIndex].needToCompactArrays = false;
 
             return signalled;
         }

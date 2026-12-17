@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Reflection;
 using Unity.Mathematics;
 using Unity.Profiling;
@@ -179,35 +178,70 @@ namespace UnityEngine.PathTracing.Lightmapping
                 Debug.Assert(_readableTex != null, "Create must be called before Sync.");
                 cmd.SetRenderTarget(_syncTexture);
                 cmd.ClearRenderTarget(false, true, new Color32(1, 2, 3, 4));
-                cmd.RequestAsyncReadback(_syncTexture, delegate { });
-                cmd.WaitAllAsyncReadbackRequests();
                 GraphicsHelpers.Flush(cmd);
+
+                RenderTexture previousActive = RenderTexture.active;
+                RenderTexture.active = _syncTexture;
+                _readableTex.ReadPixels(new Rect(0, 0, 1, 1), 0, 0, false);
+                RenderTexture.active = previousActive;
             }
 
-            readonly Queue<AsyncGPUReadbackRequest> _pendingReadbacks = new();
+            readonly List<Action> _callbacksInFlight = new();
+            readonly List<Action> _callbacksQueued = new();
+            AsyncGPUReadbackRequest _readbackInFlight;
+            bool _hasReadbackInFlight;
 
-            public void RequestAsyncReadback(CommandBuffer cmd, Action<AsyncGPUReadbackRequest> callback)
+            public void RequestAsyncReadback(CommandBuffer cmd, Action callback)
             {
                 GraphicsHelpers.Flush(cmd);
-                _pendingReadbacks.Enqueue(AsyncGPUReadback.Request(_syncTexture, 0, callback));
+                _callbacksQueued.Add(callback);
+                if (!_hasReadbackInFlight)
+                    StartReadback();
             }
 
             public void InvokeCompletedReadbackCallbacks()
             {
-                while (_pendingReadbacks.Count > 0)
-                {
-                    var readback = _pendingReadbacks.Peek();
-                    readback.Update();
-                    if (!readback.done)
-                        return;
-                    _pendingReadbacks.Dequeue();
-                }
+                if (!_hasReadbackInFlight)
+                    return;
+
+                _readbackInFlight.Update();
+                if (!_readbackInFlight.done)
+                    return;
+
+                CompleteReadback();
+                if (_callbacksQueued.Count > 0)
+                    StartReadback();
+            }
+
+            void StartReadback()
+            {
+                _callbacksInFlight.AddRange(_callbacksQueued);
+                _callbacksQueued.Clear();
+                _readbackInFlight = AsyncGPUReadback.Request(_syncTexture, 0);
+                _hasReadbackInFlight = true;
+            }
+
+            void CompleteReadback()
+            {
+                _hasReadbackInFlight = false;
+                foreach (var callback in _callbacksInFlight)
+                    callback();
+                _callbacksInFlight.Clear();
             }
 
             public void Dispose()
             {
-                while (_pendingReadbacks.Count > 0)
-                    _pendingReadbacks.Dequeue().WaitForCompletion();
+                if (_hasReadbackInFlight)
+                {
+                    _readbackInFlight.WaitForCompletion();
+                    CompleteReadback();
+                }
+                if (_callbacksQueued.Count > 0)
+                {
+                    StartReadback();
+                    _readbackInFlight.WaitForCompletion();
+                    CompleteReadback();
+                }
 
                 if (_syncTexture != null)
                 {
@@ -249,21 +283,6 @@ namespace UnityEngine.PathTracing.Lightmapping
         {
             // Naming convention is path/componentName+LightmapIndex.r2d
             return $"{path}/{outputType}{lightmapIndex}.r2d";
-        }
-
-        public static Texture2D ReadLightmap(IntegratedOutputType integratedOutputType, int lightmapIndex, string path)
-        {
-#if ENABLE_IMAGECONVERSION_MODULE
-            Texture2D tex = new(2, 2);
-            byte[] bytes = File.ReadAllBytes(BuildLightmapComponentPath(IntegratedOutputTypeToComponentName(integratedOutputType), lightmapIndex, path));
-            bool ret = ImageConversion.LoadImage(tex, bytes);
-            if (!ret)
-                return null;
-            return tex;
-#else
-            Debug.Assert(false, "The Image Conversion Module is not available.");
-            return null;
-#endif
         }
 
         private static void OutputUIntRequestData(string prefix, AsyncGPUReadbackRequest request)

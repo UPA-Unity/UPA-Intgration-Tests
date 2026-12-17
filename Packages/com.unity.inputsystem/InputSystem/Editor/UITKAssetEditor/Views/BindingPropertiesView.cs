@@ -5,6 +5,7 @@ using UnityEngine.UIElements;
 using UnityEngine.InputSystem.Layouts;
 using UnityEngine.InputSystem.Utilities;
 using System.Collections.Generic;
+using UnityEditor.UIElements;
 
 namespace UnityEngine.InputSystem.Editor
 {

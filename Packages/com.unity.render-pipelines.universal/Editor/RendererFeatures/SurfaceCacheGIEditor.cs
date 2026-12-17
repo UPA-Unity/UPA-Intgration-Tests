@@ -9,7 +9,7 @@ namespace UnityEditor.Rendering.Universal
     [CustomEditor(typeof(SurfaceCacheGIRendererFeature))]
     internal class SurfaceCacheGIEditor : Editor
     {
-        private const string k_UnsupportedRayTracingBackendMessage = "Surface Cache GI will not run on this device because it does not support hardware ray tracing or compute shaders.";
+        private const string k_UnsupportedDeviceMessage = "Surface Cache GI will not run on this device because it does not support the required graphics API, hardware ray tracing or compute shaders.";
 
         private static class Styles
         {
@@ -50,9 +50,9 @@ namespace UnityEditor.Rendering.Universal
                 CoreEditorUtils.DrawFixMeBox(SurfaceCacheGIRendererFeature.k_MeshBufferTargetErrorMessage, surfaceCacheGIRendererFeature.isActive ? MessageType.Error : MessageType.Warning, "Open", () =>
                     GraphicsSettingsInspectorUtility.OpenAndScrollToElement(nameof(DefaultMeshBufferTarget)));
             }
-            else if (!SurfaceCacheGIRendererFeature.HasSupportedRayTracingBackend())
+            else if (!SurfaceCacheGIRendererFeature.IsSupportedOnCurrentDevice())
             {
-                EditorGUILayout.HelpBox(k_UnsupportedRayTracingBackendMessage, MessageType.Warning);
+                EditorGUILayout.HelpBox(k_UnsupportedDeviceMessage, MessageType.Warning);
             }
             else if (SceneView.lastActiveSceneView && !SceneView.lastActiveSceneView.sceneViewState.alwaysRefreshEnabled)
             {

@@ -282,14 +282,10 @@ namespace UnityEngine.Rendering
                 DebugManager.instance.schedulerTracker.SetHierarchyEnabled(DebugUI.Context.Runtime, m_SelectedPanel, true);
 
                 // Focus first focusable child in the panel
-                foreach (var widget in m_SelectedPanel.children)
-                {
-                    if (widget.m_VisualElement is { focusable: true })
-                    {
-                        widget.m_VisualElement.Focus();
-                        break;
-                    }
-                }
+                var firstFocusable = newSelectedTab?.Query<VisualElement>()
+                    .Where(element => element.focusable && element.userData is DebugUI.Widget widget && widget.parent == m_SelectedPanel)
+                    .First();
+                firstFocusable?.Focus();
             }
         }
 

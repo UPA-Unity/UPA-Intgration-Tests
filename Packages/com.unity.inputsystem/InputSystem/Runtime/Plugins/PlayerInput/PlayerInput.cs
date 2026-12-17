@@ -1409,14 +1409,8 @@ namespace UnityEngine.InputSystem
         internal static PlayerInput[] allActivePlayers => s_GlobalState.allActivePlayers;
         internal static bool destroyIfDeviceSetupUnsuccessful { get; set; }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        private static void InitializeGlobalPlayerState()
+        internal static void InitializeGlobalPlayerState()
         {
-            #if UNITY_EDITOR
-            if (!InputSystem.s_IsCodeReloadDisabled())
-                return;
-            #endif
-
             // Touch GlobalState doesn't require Dispose operations
             s_GlobalState = new PlayerInput.GlobalState
             {

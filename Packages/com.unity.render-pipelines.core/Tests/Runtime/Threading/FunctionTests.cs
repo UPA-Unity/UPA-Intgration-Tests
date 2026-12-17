@@ -260,6 +260,14 @@ class ThreadingEmulationFunctionTests : IPrebuildSetup
     [Test]
     public void GroupTest([Values]Kernel kernel, [Values]GroupSizeKeyword groupSizeKeyword)
     {
+        if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Vulkan
+            && SystemInfo.graphicsDeviceName.Contains("Adreno")
+            && kernel == Kernel.AllEqual
+            && groupSizeKeyword == GroupSizeKeyword.GROUP_SIZE_1)
+        {
+            Assert.Ignore("The Adreno Vulkan driver drops a groupshared store in AllEqual with group size 1 - https://jira.unity3d.com/browse/UUM-161192");
+        }
+
         int groupSize = (int)groupSizeKeyword;
 
         // Ensure that the group tests are capable of running on the current device

@@ -22,7 +22,7 @@ namespace UnityEditor.Rendering.Universal.CLI
             Scene,
         }
 
-        [Serializable]
+        // Not [Serializable]: only written as JSON, and Unity can't serialize bool?
         internal class TargetDescription
         {
             public string name;

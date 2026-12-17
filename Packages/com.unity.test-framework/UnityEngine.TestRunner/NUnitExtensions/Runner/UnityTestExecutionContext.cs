@@ -172,7 +172,7 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
         public bool HasTimedOut()
         {
             return Stopwatch.GetTimestamp() - StartTicks >
-                   TestCaseTimeout * (Stopwatch.Frequency / 1000f);
+                   GCStressTestCommand.ScaleTimeout(TestCaseTimeout) * (Stopwatch.Frequency / 1000f);
         }
 
         public bool HasErrorsAfterDomainReload()

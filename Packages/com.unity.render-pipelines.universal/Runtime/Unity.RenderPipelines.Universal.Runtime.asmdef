@@ -18,7 +18,8 @@
         "GUID:65f885ff41204234be23cc2446e7bb85",
         "Unity.Collections",
         "GUID:c3f223ed3c3b43aba1dbb7a1aa52dc47",
-        "Unity.RenderPipelines.Core.ShadowMapCache.Runtime"
+        "Unity.RenderPipelines.Core.ShadowMapCache.Runtime",
+        "GUID:58af886885f247058f26ab97387d938c"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

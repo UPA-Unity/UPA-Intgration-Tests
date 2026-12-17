@@ -145,6 +145,19 @@ namespace UnityEditor.Rendering.Universal.Tools
             protected override List<MaterialUpgrader> upgraders => new();
         }
 
+        class StandardToUnlitTextureUpgrader : MaterialUpgrader
+        {
+            public StandardToUnlitTextureUpgrader()
+            {
+                RenameShader("Standard", "Unlit/Texture");
+            }
+        }
+
+        class SingleUpgraderMaterialUpgrader : RenderPipelineConverterMaterialUpgrader
+        {
+            protected override List<MaterialUpgrader> upgraders => new() { new StandardToUnlitTextureUpgrader() };
+        }
+
         // Records whether searches have to complete synchronously while it scans
         class SynchronousFlagConverter : IRenderPipelineConverter
         {
@@ -415,6 +428,44 @@ namespace UnityEditor.Rendering.Universal.Tools
             Assert.AreEqual(0, scanFile.convertersFailed);
             Assert.AreEqual(1, scanFile.converters.Count);
             Assert.That(scanFile.converters[0].items, Is.Null.Or.Empty);
+        }
+
+        // UUM-154763
+        [Test]
+        public void MaterialUpgraderScan_ListsOnlyMaterialsWithAMatchingUpgrader()
+        {
+            const string sourcePath = "Assets/ConverterScanSourceShader.mat";
+            const string destinationPath = "Assets/ConverterScanDestinationShader.mat";
+            const string unrelatedPath = "Assets/ConverterScanUnrelatedShader.mat";
+
+            try
+            {
+                AssetDatabase.CreateAsset(new Material(Shader.Find("Standard")), sourcePath);
+                AssetDatabase.CreateAsset(new Material(Shader.Find("Unlit/Texture")), destinationPath);
+                AssetDatabase.CreateAsset(new Material(Shader.Find("Unlit/Color")), unrelatedPath);
+
+                List<IRenderPipelineConverterItem> scanned = null;
+                new SingleUpgraderMaterialUpgrader().Scan(items => scanned = items);
+                Assert.IsNotNull(scanned, "The material upgrader scan must finish synchronously.");
+
+                var scannedPaths = new List<string>();
+                foreach (var group in scanned)
+                {
+                    foreach (var child in ((IFolderRenderPipelineConverterItem)group).children)
+                        scannedPaths.Add(((RenderPipelineConverterMaterialUpgraderItem)child).assetPath);
+                }
+
+                CollectionAssert.Contains(scannedPaths, sourcePath);
+                CollectionAssert.DoesNotContain(scannedPaths, destinationPath);
+                CollectionAssert.DoesNotContain(scannedPaths, unrelatedPath,
+                    "A material whose shader has no upgrader must not be listed.");
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(sourcePath);
+                AssetDatabase.DeleteAsset(destinationPath);
+                AssetDatabase.DeleteAsset(unrelatedPath);
+            }
         }
 
 #if !PPV2_EXISTS

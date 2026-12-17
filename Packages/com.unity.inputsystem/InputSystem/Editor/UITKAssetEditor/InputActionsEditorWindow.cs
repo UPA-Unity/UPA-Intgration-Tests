@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEditor.Callbacks;
 using UnityEditor.ShortcutManagement;
@@ -7,10 +8,12 @@ using UnityEngine.UIElements;
 
 namespace UnityEngine.InputSystem.Editor
 {
-    internal class InputActionsEditorWindow : EditorWindow, IInputActionAssetEditor
+    internal partial class InputActionsEditorWindow : EditorWindow, IInputActionAssetEditor
     {
-        // Register editor type via static constructor to enable asset monitoring
-        static InputActionsEditorWindow()
+        // Registers this editor type for asset modification callbacks each time code is loaded, whether or not a
+        // window is open.
+        [OnCodeLoaded]
+        private static void RegisterAsAssetEditor()
         {
             InputActionAssetEditor.RegisterType<InputActionsEditorWindow>();
         }

@@ -157,6 +157,9 @@ namespace UnityEngine.InputSystem
     /// second. The default sampling rate for a sensor is usually platform-specific. A custom sampling frequency
     /// can be set through <see cref="samplingFrequency"/> but be aware that there may be limitations for how fast
     /// a given sensor can be sampled.
+    ///
+    /// A gamepad can have sensors of its own. For information about which lookup returns which sensor, refer to
+    /// [Query sensors in code](xref:input-system-query-sensors).
     /// </remarks>
     [InputControlLayout(isGenericTypeOfDevice = true)]
     public class Sensor : InputDevice
@@ -200,6 +203,9 @@ namespace UnityEngine.InputSystem
     /// Note that the accelerometer will report the acceleration measured on a device both due to moving the device around, and due gravity
     /// pulling the device down. You can use <see cref="GravitySensor"/> and <see cref="LinearAccelerationSensor"/> to get decoupled values
     /// for these.
+    ///
+    /// A gamepad can have an accelerometer of its own. For information about which lookup returns which sensor, refer to
+    /// [Query sensors in code](xref:input-system-query-sensors).
     ///
     /// <example>
     /// <code>
@@ -274,6 +280,9 @@ namespace UnityEngine.InputSystem
     /// <see cref="BiasCorrectedGyroscope"/> instead when you need the bias to be removed on every platform that
     /// provides the device. For what bias is and why it matters when you integrate the value, refer to
     /// [Gyroscope bias and drift](xref:input-system-gyroscope-bias-and-drift).
+    ///
+    /// A gamepad can have a gyroscope of its own. For information about which lookup returns which sensor, refer to
+    /// [Query sensors in code](xref:input-system-query-sensors).
     /// </remarks>
     /// <seealso cref="BiasCorrectedGyroscope"/>
     [InputControlLayout(stateType = typeof(GyroscopeState))]

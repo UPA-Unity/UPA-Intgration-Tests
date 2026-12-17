@@ -19,6 +19,7 @@ namespace UnityEditor.TestTools.TestRunner.Api
             Reporter = reporter;
             TestRunnerApi.RegisterTestCallback(reporter);
             CustomSpan.Listener = reporter;
+            TestArtifact.Listener = reporter;
         }
 
         internal static ITestSourceLocator SourceLocator { get; set; }

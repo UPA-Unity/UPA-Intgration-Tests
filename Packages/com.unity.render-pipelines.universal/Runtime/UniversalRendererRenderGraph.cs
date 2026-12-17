@@ -1894,6 +1894,9 @@ namespace UnityEngine.Rendering.Universal
             }
         }
 
+        // The forward opaque pass writes rendering layers to a second color attachment
+        internal bool opaquePassWritesRenderingLayers => m_RenderingLayerProvidesRenderObjectPass;
+
         //Require Depth Prepass for depth, normals or layer texture
         bool RequirePrepassForTextures(UniversalCameraData cameraData, in RenderPassInputSummary renderPassInputs)
         {
@@ -1993,6 +1996,7 @@ namespace UnityEngine.Rendering.Universal
 
             // If MSAA > 1, no extra native rendering after SRP and we target the BB directly
             // then we can discard MSAA buffers and only resolve, otherwise we must store and resolve.
+            // A bindMS camera target texture has no resolved surface, so its MSAA samples are the output and must be kept.
             // To target the BB directly, either we don't render to the intermediate textures, or we render with the on-tile renderer.
             // The on-tile renderer guarantees a single native render pass for the draw passes to the backbuffer, even though
             // it potentially uses the intermediate textures as temporary attachments inside of the NRP.
@@ -2004,7 +2008,9 @@ namespace UnityEngine.Rendering.Universal
             RenderTargetInfo importInfo = cameraData.backbufferColor;
             RenderTargetInfo importInfoDepth = cameraData.backbufferDepth;
 
-            bool noStoreOnlyResolveBBColor = !intermediateTexturesAreSampledAsTextures && !isNativeRenderingAfterURP && (importInfo.msaaSamples > 1);
+            // XR eye textures are also bindMS, but resolve on store and their MSAA buffer can be memoryless.
+            bool keepsMSAASamples = importInfo.bindMS && !cameraData.xr.enabled;
+            bool noStoreOnlyResolveBBColor = !intermediateTexturesAreSampledAsTextures && !isNativeRenderingAfterURP && (importInfo.msaaSamples > 1) && !keepsMSAASamples;
 
             TextureUVOrigin backbufferTextureUVOrigin = RenderingUtils.GetBackBufferUVOrientation(cameraData);
 

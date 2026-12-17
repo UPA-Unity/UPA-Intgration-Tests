@@ -348,7 +348,7 @@ namespace UnityEngine.Rendering.Universal.Internal
 
                     // Setup global keywords.
                     cmd.SetKeyword(ShaderGlobalKeywords._GBUFFER_NORMALS_OCT, this.AccurateGbufferNormals);
-                    var mixedLighting = ForwardLights.GetMixedLightingKeywords(supportsMixedLighting, this.MixedLightingSetup, QualitySettings.shadowmaskMode);
+                    var mixedLighting = MixedLightingUtils.GetMixedLightingKeywords(supportsMixedLighting, this.MixedLightingSetup, QualitySettings.shadowmaskMode);
                     cmd.SetKeyword(ShaderGlobalKeywords.LightmapShadowMixing, mixedLighting.lightmapShadowMixing);
                     cmd.SetKeyword(ShaderGlobalKeywords.ShadowsShadowMask, mixedLighting.shadowsShadowMask);
                     cmd.SetKeyword(ShaderGlobalKeywords.MixedLightingSubtractive, mixedLighting.mixedLightingSubtractive); // Backward compatibility
@@ -377,8 +377,10 @@ namespace UnityEngine.Rendering.Universal.Internal
                 {
                     Light light = visibleLights.UnsafeElementAt(lightIndex).light;
                     if (light != null)
-                        this.MixedLightingSetup = ForwardLights.ResolveMixedLightingSetup(this.MixedLightingSetup, light.bakingOutput, light.shadows);
+                        this.MixedLightingSetup = MixedLightingUtils.ResolveMixedLightingSetup(this.MixedLightingSetup, light.bakingOutput, light.shadows);
                 }
+
+                this.MixedLightingSetup = MixedLightingUtils.RequireBakedLightingData(this.MixedLightingSetup);
             }
         }
 

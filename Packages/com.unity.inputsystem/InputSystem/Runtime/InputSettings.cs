@@ -122,13 +122,14 @@ namespace UnityEngine.InputSystem
         /// <remarks>
         /// We add extra processing every time input is
         /// received on a device that is considered noisy. These devices are those that
-        /// have at least one control that is marked as <see cref="InputControl.noisy"/>.
-        /// A good example is the PS4 controller which has a gyroscope sensor built into
-        /// the device. Whereas sticks and buttons on the device require user interaction
-        /// to produce non-default values, the gyro will produce varying values even if
-        /// the device just sits there without user interaction.
+        /// have at least one control that is marked as <see cref="InputControl.noisy"/>,
+        /// or whose layout marks the whole device as noisy
+        /// (see <see cref="InputControlLayoutAttribute.isNoisy"/>).
+        /// A good example is a gyroscope sensor. Whereas buttons and sticks require user
+        /// interaction to produce non-default values, the gyro will produce varying values
+        /// even if the device just sits there without user interaction.
         ///
-        /// Without noise filtering, a PS4 controller will thus continually make itself
+        /// Without noise filtering, a gyroscope will thus continually make itself
         /// current as it will send a continuous stream of input even when not actively
         /// used by the player. By toggling this property on, each input event will be
         /// run through a noise mask. Only if state has changed outside of memory areas

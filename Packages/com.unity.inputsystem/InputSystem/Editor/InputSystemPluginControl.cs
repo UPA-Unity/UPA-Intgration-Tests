@@ -13,16 +13,20 @@ namespace UnityEngine.InputSystem.Editor
     /// </remarks>
     public class InputSystemPluginControl
     {
-        // Input system platform specific classes register with the input system via a class using InitializeOnLoad on static constructors.
-        // Static constructors in classes that are tagged with the InitializeOnLoad attribute are called before methods using the InitializeOnLoadMethod attribute.
-        // So the extra input system packages will be registered before this check which is done in InitializeOnLoadMethod.
-        [InitializeOnLoadMethod]
+        // Platform extension packages call RegisterPlatform from their own [InitializeOnLoad] static constructors,
+        // which run after every [OnCodeInitializing] method. Delay the check until they have registered.
+        internal static void ScheduleCheckForExtension()
+        {
+            EditorApplication.delayCall += CheckForExtension;
+        }
+
         private static void CheckForExtension()
         {
+            EditorApplication.delayCall -= CheckForExtension;
             ThrowWarningOnMissingPlugin();
         }
 
-        // This static HashSet is reset on every code reload (at the time of InitializeOnLoad).
+        // This static HashSet is reset on every code reload, before platform extension packages register again.
         // This is pre-populated with the list of platforms that don't need a extra platform specific input system package to add platform specific functionality.
         private static HashSet<BuildTarget> s_supportedBuildTargets = new HashSet<BuildTarget>()
         {

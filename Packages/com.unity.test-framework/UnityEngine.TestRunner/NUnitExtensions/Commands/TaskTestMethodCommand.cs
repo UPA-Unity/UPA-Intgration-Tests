@@ -49,7 +49,7 @@ namespace UnityEngine.TestTools
                     enumeratorDone = !AdvanceEnumerator(executingEnumerator);
                     if (((UnityTestExecutionContext) context).HasTimedOut())
                     {
-                        context.CurrentResult.RecordException(new UnityTestTimeoutException(context.TestCaseTimeout));
+                        context.CurrentResult.RecordException(new UnityTestTimeoutException(GCStressTestCommand.ScaleTimeout(context.TestCaseTimeout)));
                         yield break;
                     }
 

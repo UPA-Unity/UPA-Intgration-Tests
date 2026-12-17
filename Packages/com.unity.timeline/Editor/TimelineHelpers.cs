@@ -294,6 +294,7 @@ namespace UnityEditor.Timeline
                             clonedAnimationAsset.name = clonedAnimationAsset.clip.name;
                             newClip.displayName = clonedAnimationAsset.name;
                         }
+                        TimelineUndo.PushUndo(clonedAnimationAsset, TimelineL10n.Translate("Create clip"));
                     }
                 }
             }

@@ -27,6 +27,7 @@ namespace UnityEngine.Rendering.Universal
 
         private RenderTextureDescriptor m_Descriptor;
         private Hash128 m_DescKey;
+        private string m_UpscalerId;
 
         /// <summary>
         /// Called internally on instance creation.
@@ -60,6 +61,7 @@ namespace UnityEngine.Rendering.Universal
             m_Descriptor.height = 0;
             m_Descriptor.graphicsFormat = GraphicsFormat.None;
             m_DescKey = Hash128.Compute(0);
+            m_UpscalerId = null;
         }
 
         /// <summary>
@@ -151,13 +153,7 @@ namespace UnityEngine.Rendering.Universal
             {
                 var taaDesc = TemporalAA.TemporalAADescFromCameraDesc(ref cameraDesc);
 
-                // Editor can reuse a camera as a preview camera or do single frame RenderRequests.
-                // These can break history as it is no longer unique for the camera.
-                // Avoid resetting history and treat previews as redraws.
-                Camera camera = cameraData.camera;
-                bool isPreview = camera.cameraType == CameraType.Preview;
-                bool isRenderRequest = camera.isProcessingRenderRequest;
-                if (!isPreview && !isRenderRequest && IsDirty(ref taaDesc))
+                if (!IsPreviewOrRenderRequest(cameraData.camera) && IsDirty(ref taaDesc))
                     Reset();
 
                 if (!IsValid())
@@ -168,6 +164,40 @@ namespace UnityEngine.Rendering.Universal
             }
 
             return false;
+        }
+
+        // Tracks the history descriptor without allocating textures, for temporal upscalers that keep their own history.
+        // Return true if that history is invalid: on the first frame, after a frame without temporal AA, or after a descriptor or upscaler change.
+        internal bool UpdateWithoutTextures(UniversalCameraData cameraData, string upscalerId)
+        {
+            if (IsValid())
+                Reset();
+
+            ref RenderTextureDescriptor cameraDesc = ref cameraData.cameraTargetDescriptor;
+            if (cameraDesc.width > 0 && cameraDesc.height > 0 && cameraDesc.graphicsFormat != GraphicsFormat.None)
+            {
+                var taaDesc = TemporalAA.TemporalAADescFromCameraDesc(ref cameraDesc);
+
+                bool hasDescriptor = m_Descriptor.graphicsFormat != GraphicsFormat.None;
+                bool upscalerChanged = upscalerId != m_UpscalerId;
+                if (!hasDescriptor || upscalerChanged || (!IsPreviewOrRenderRequest(cameraData.camera) && IsDirty(ref taaDesc)))
+                {
+                    m_Descriptor = taaDesc;
+                    m_DescKey = Hash128.Compute(ref taaDesc);
+                    m_UpscalerId = upscalerId;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Editor can reuse a camera as a preview camera or do single frame RenderRequests.
+        // These can break history as it is no longer unique for the camera.
+        // Avoid resetting history and treat previews as redraws.
+        static bool IsPreviewOrRenderRequest(Camera camera)
+        {
+            return camera.cameraType == CameraType.Preview || camera.isProcessingRenderRequest;
         }
     }
 }

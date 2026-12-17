@@ -803,7 +803,7 @@ namespace UnityEditor.PathTracing.LightBakerBridge
             {
                 case TilingMode.None: bufferSize = 2097152; break;                     // UI: Highest Performance
                 case TilingMode.Quarter: bufferSize = 1048576; break;                  // UI: High Performance
-                case TilingMode.Sixteenth: bufferSize = 524288; break;                 // UI: Automatic
+                case TilingMode.Sixteenth: bufferSize = 524288; break;                 // UI: Balanced
                 case TilingMode.Sixtyfourth: bufferSize = 262144; break;               // UI: Low Memory Usage
                 case TilingMode.TwoHundredFiftySixth: bufferSize = 131072; break;      // UI: Lowest Memory Usage
                 default: Debug.Assert(false, "Unknown tiling mode."); break;

@@ -62,6 +62,23 @@ namespace UnityEngine.Rendering.Universal
             "value, use UniversalGlobalShaderData (Universal2DGlobalShaderData with the 2D renderer) from a render graph pass: " +
             "Get() for that pass only, GetGlobal() for the rest of the camera. This warning is logged once per property.";
 
+        internal const string k_ProbeVolumeWarningBoundLater =
+            "Shader property '{0}' is one of Core's Adaptive Probe Volume variables, which URP's global constant buffer " +
+            "(GlobalShaderVariables) holds. URP fills them for each camera from the loaded probe volume data and will bind that " +
+            "constant buffer itself in a future version. From then on, setting it with Shader.SetGlobal*, CommandBuffer.SetGlobal*, " +
+            "Material.Set* or MaterialPropertyBlock.Set* won't change the value that URP shaders read. Rename the property if " +
+            "it belongs to your own shader. To change how URP samples probe volumes, use an Adaptive Probe Volumes Options " +
+            "volume override. This warning is logged once per property.";
+
+        internal const string k_ProbeVolumeWarningBound =
+            "Shader property '{0}' is one of Core's Adaptive Probe Volume variables, which URP's global constant buffer " +
+            "(GlobalShaderVariables) holds. URP fills them for each camera from the loaded probe volume data and binds that " +
+            "constant buffer itself while Use Persistent Global Constant Buffer is on (Project Settings > Graphics > URP > " +
+            "Rendering Capabilities). Setting it with Shader.SetGlobal*, CommandBuffer.SetGlobal*, Material.Set* or " +
+            "MaterialPropertyBlock.Set* doesn't change the value that URP shaders read. Rename the property if it belongs to " +
+            "your own shader. To change how URP samples probe volumes, use an Adaptive Probe Volumes Options volume override. " +
+            "This warning is logged once per property.";
+
         internal static string LightingConstantBufferWarning(string constantBuffer)
         {
             return "Shader property '{0}' is a variable of URP's " + constantBuffer + " constant buffer, which URP binds " +
@@ -70,7 +87,7 @@ namespace UnityEngine.Rendering.Universal
                 "belongs to your own shader. This warning is logged once per property.";
         }
 
-        // The members of GlobalShaderVariables but the padding, which ConstantBufferPropertyWarningsTests checks against the HLSL.
+        // The members of GlobalShaderVariables but the padding and the probe volume ones, which ConstantBufferPropertyWarningsTests checks against the HLSL.
         [NoAutoStaticsCleanup]
         internal static readonly string[] k_GlobalShaderVariables =
         {
@@ -89,6 +106,15 @@ namespace UnityEngine.Rendering.Universal
             "_AdditionalShadowOffset1", "_AdditionalShadowmapSize", "_MainLightWorldToShadow", "_MainLightWorldToLight",
             "_NonJitteredViewProjMatrix", "_PrevViewProjMatrix", "_AdditionalLightsCookieAtlasTextureFormat",
             "_AmbientProbeSH",
+        };
+
+        // Core's Adaptive Probe Volume members, which GlobalShaderVariables.hlsl includes from ShaderVariablesProbeVolumes.cs.hlsl.
+        [NoAutoStaticsCleanup]
+        internal static readonly string[] k_ProbeVolumeVariables =
+        {
+            "_Offset_LayerCount", "_MinLoadedCellInEntries_IndirectionEntryDim", "_MaxLoadedCellInEntries_RcpIndirectionEntryDim",
+            "_PoolDim_MinBrickSize", "_RcpPoolDim_XY", "_MinEntryPos_Noise", "_EntryCount_X_XY_LeakReduction",
+            "_Biases_NormalizationClamp", "_FrameIndex_Weights", "_ProbeVolumeLayerMask",
         };
 
         // The mode the properties are marked for: -1 when none is, else 1 when URP binds its global constant buffer, 0 otherwise.
@@ -222,6 +248,11 @@ namespace UnityEngine.Rendering.Universal
             string globalWarning = globalsBoundByPipeline ? k_GlobalWarningBound : k_GlobalWarningBoundLater;
             foreach (string name in k_GlobalShaderVariables)
                 MarkProperty(name, globalWarning);
+
+            // UniversalGlobalShaderData has no accessor for these, so their warning points elsewhere.
+            string probeVolumeWarning = globalsBoundByPipeline ? k_ProbeVolumeWarningBound : k_ProbeVolumeWarningBoundLater;
+            foreach (string name in k_ProbeVolumeVariables)
+                MarkProperty(name, probeVolumeWarning);
 
             if (RenderingUtils.usePersistentConstantBuffer)
             {

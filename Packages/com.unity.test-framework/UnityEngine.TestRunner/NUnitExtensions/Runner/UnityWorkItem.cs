@@ -37,21 +37,18 @@ namespace UnityEngine.TestRunner.NUnitExtensions.Runner
             Actions = new List<ITestAction>();
             Result = test.MakeTestResult();
             State = WorkItemState.Ready;
-            m_ExecuteTestStartEvent = ShouldExecuteStartEvent();
-            m_DontRunRestoringResult = ShouldRestore(test);
+            var uniqueName = test.GetUniqueName();
+            m_DontRunRestoringResult = UnityWorkItemDataHolder.alreadyExecutedTests != null &&
+                UnityWorkItemDataHolder.alreadyExecutedTests.Contains(uniqueName);
+            m_ExecuteTestStartEvent = UnityWorkItemDataHolder.alreadyStartedTests != null &&
+                !UnityWorkItemDataHolder.alreadyStartedTests.Contains(uniqueName) &&
+                !m_DontRunRestoringResult;
         }
 
         protected static bool ShouldRestore(ITest loadedTest)
         {
             return UnityWorkItemDataHolder.alreadyExecutedTests != null &&
                    UnityWorkItemDataHolder.alreadyExecutedTests.Contains(loadedTest.GetUniqueName());
-        }
-
-        protected bool ShouldExecuteStartEvent()
-        {
-            return UnityWorkItemDataHolder.alreadyStartedTests != null &&
-                   !UnityWorkItemDataHolder.alreadyStartedTests.Contains(Test.GetUniqueName()) &&
-                   !ShouldRestore(Test);
         }
 
         protected abstract IEnumerable PerformWork();

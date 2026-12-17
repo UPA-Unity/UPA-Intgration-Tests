@@ -731,8 +731,7 @@ namespace UnityEngine.InputSystem.EnhancedTouch
 
         internal static GlobalState s_GlobalState = new GlobalState { historyLengthPerFinger = 64 };
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void InitializeGlobalTouchState()
+        internal static void InitializeGlobalTouchState()
         {
             // Touch GlobalState doesn't require Dispose operations
             s_GlobalState = new GlobalState { historyLengthPerFinger = 64 };

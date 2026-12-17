@@ -150,13 +150,9 @@ namespace UnityEngine.Rendering.Universal
             public static readonly int _ScreenSpaceShadowmapTexture = Shader.PropertyToID("_ScreenSpaceShadowmapTexture");
         }
 
-        // Passes of the Screen Space Shadows shader after its resolve pass.
-        enum ShaderPasses
-        {
-            ContactShadowsFold = 1,
-            ContactShadowsCompose,
-            ContactShadowsDebug,
-        }
+        const string k_FoldPassName = "ContactShadowsFold";
+        const string k_ComposePassName = "ContactShadowsCompose";
+        const string k_DebugPassName = "ContactShadowsDebug";
 
         const string k_SkipShadowedKeyword = "CONTACT_SHADOWS_SKIP_SHADOWED";
         const string k_SkipShadowedFadedKeyword = "CONTACT_SHADOWS_SKIP_SHADOWED_FADED";
@@ -191,6 +187,7 @@ namespace UnityEngine.Rendering.Universal
         class ComposePassData
         {
             public Material material;
+            public int shaderPass;
             public MaterialPropertyBlock propertyBlock;
             public TextureHandle offsetTexture;
         }
@@ -198,6 +195,7 @@ namespace UnityEngine.Rendering.Universal
         class DebugPassData
         {
             public Material material;
+            public int shaderPass;
             public MaterialPropertyBlock propertyBlock;
             public TextureHandle target;
             public TextureHandle visibility;
@@ -233,6 +231,7 @@ namespace UnityEngine.Rendering.Universal
         class FoldPassData
         {
             public Material material;
+            public int shaderPass;
             public MaterialPropertyBlock propertyBlock;
             public TextureHandle target;
             public TextureHandle resolvedShadowmap;
@@ -312,15 +311,22 @@ namespace UnityEngine.Rendering.Universal
         readonly LocalKeyword m_SkipShadowedKeyword;
         readonly LocalKeyword m_SkipShadowedFadedKeyword;
         readonly RestoreShadowParamsPass m_RestoreShadowParamsPass = new RestoreShadowParamsPass();
+        // Found by name, since a build removes a stripped pass and shifts the indices of the passes after it.
+        readonly int m_FoldPass;
+        readonly int m_ComposePass;
+        readonly int m_DebugPass;
 
-        internal ScreenSpaceContactShadows(ComputeShader marchCS, Shader foldShader)
+        internal ScreenSpaceContactShadows(ComputeShader marchCS, Material foldMaterial)
         {
             if (marchCS == null || !TryFindKernels(marchCS, m_Kernels))
                 return;
 
-            m_BeyondShadowDistanceKeyword = new LocalKeyword(foldShader, k_BeyondShadowDistanceKeyword);
+            m_BeyondShadowDistanceKeyword = new LocalKeyword(foldMaterial.shader, k_BeyondShadowDistanceKeyword);
             m_SkipShadowedKeyword = new LocalKeyword(marchCS, k_SkipShadowedKeyword);
             m_SkipShadowedFadedKeyword = new LocalKeyword(marchCS, k_SkipShadowedFadedKeyword);
+            m_FoldPass = foldMaterial.FindPass(k_FoldPassName);
+            m_ComposePass = foldMaterial.FindPass(k_ComposePassName);
+            m_DebugPass = foldMaterial.FindPass(k_DebugPassName);
             m_MarchCS = marchCS;
         }
 
@@ -452,6 +458,7 @@ namespace UnityEngine.Rendering.Universal
             using (var builder = renderGraph.AddRasterRenderPass<ComposePassData>("Compose Contact Shadow Depth", out var passData, m_ComposeSampler))
             {
                 passData.material = material;
+                passData.shaderPass = m_ComposePass;
                 passData.propertyBlock = m_PropertyBlock;
                 passData.offsetTexture = offsetTexture;
 
@@ -465,7 +472,7 @@ namespace UnityEngine.Rendering.Universal
                     data.propertyBlock.SetTexture(ShaderIDs._ContactShadowsOffsetTexture, data.offsetTexture);
                     data.propertyBlock.SetVector(ShaderIDs._BlitScaleBias, new Vector4(1f, 1f, 0f, 0f));
 
-                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, (int)ShaderPasses.ContactShadowsCompose, MeshTopology.Triangles, 3, 1, data.propertyBlock);
+                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, data.shaderPass, MeshTopology.Triangles, 3, 1, data.propertyBlock);
                 });
             }
 
@@ -506,7 +513,7 @@ namespace UnityEngine.Rendering.Universal
             TextureHandle offsetDepth = TextureHandle.nullHandle;
             float maxSmallScaleOffset = volume.maxSmallScaleOffset.value;
             float maxLargeScaleOffset = volume.maxLargeScaleOffset.value;
-            if (pipelineAsset.contactShadowOffset)
+            if (pipelineAsset.contactShadowOffset && m_ComposePass >= 0)
                 offsetDepth = RecordContactShadowOffset(renderGraph, frameData, foldMaterial, depthTexture, maxSmallScaleOffset, maxLargeScaleOffset, out offsetTexture);
 
             // The Contact Shadows debug view, and an offset view that falls back to it because the offset passes did not
@@ -628,6 +635,7 @@ namespace UnityEngine.Rendering.Universal
             using (var builder = renderGraph.AddUnsafePass<FoldPassData>("Fold Contact Shadows", out var passData, m_FoldSampler))
             {
                 passData.material = foldMaterial;
+                passData.shaderPass = m_FoldPass;
                 passData.propertyBlock = m_PropertyBlock;
                 passData.target = folded;
                 passData.resolvedShadowmap = resolvedShadowmap;
@@ -678,7 +686,7 @@ namespace UnityEngine.Rendering.Universal
                         context.cmd.SetGlobalVector(ShaderIDs._MainLightShadowParams, data.mainLightShadowParams);
                     data.propertyBlock.SetVector(ShaderIDs._BlitScaleBias, new Vector4(1f, 1f, 0f, 0f));
 
-                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, (int)ShaderPasses.ContactShadowsFold, MeshTopology.Triangles, 3, 1, data.propertyBlock);
+                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, data.shaderPass, MeshTopology.Triangles, 3, 1, data.propertyBlock);
                 });
             }
 
@@ -723,6 +731,7 @@ namespace UnityEngine.Rendering.Universal
             using (var builder = renderGraph.AddUnsafePass<DebugPassData>("Blit Contact Shadows Debug", out var passData, m_DebugSampler))
             {
                 passData.material = material;
+                passData.shaderPass = m_DebugPass;
                 passData.propertyBlock = m_PropertyBlock;
                 passData.target = debugTexture;
                 passData.visibility = visibility;
@@ -761,7 +770,7 @@ namespace UnityEngine.Rendering.Universal
                     data.propertyBlock.SetVector(ShaderIDs._ContactShadowsDebugRanges, data.debugRanges);
                     data.propertyBlock.SetInteger(ShaderIDs._ContactShadowsDebugMode, data.mode);
                     data.propertyBlock.SetVector(ShaderIDs._BlitScaleBias, new Vector4(1f, 1f, 0f, 0f));
-                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, (int)ShaderPasses.ContactShadowsDebug, MeshTopology.Triangles, 3, 1, data.propertyBlock);
+                    context.cmd.DrawProcedural(Matrix4x4.identity, data.material, data.shaderPass, MeshTopology.Triangles, 3, 1, data.propertyBlock);
                 });
             }
 

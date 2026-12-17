@@ -13,18 +13,15 @@ namespace UnityEngine.InputSystem.Editor
     /// <summary>
     /// Handles Editor-specific initialization and lifecycle management for the Input System.
     /// </summary>
-    [InitializeOnLoad]
+    /// <remarks>
+    /// <see cref="InputSystemEditorLifecycle"/> calls <see cref="InitializeInEditor"/> each time code is loaded.
+    /// </remarks>
     internal static class InputSystemEditorInitializer
     {
         private static InputSystemStateManager s_DomainStateManager;
         internal static InputSystemStateManager domainStateManager => s_DomainStateManager;
 
         static readonly ProfilerMarker k_InputInitializeInEditorMarker = new ProfilerMarker("InputSystem.InitializeInEditor");
-
-        static InputSystemEditorInitializer()
-        {
-            OnGlobalInitialize(calledFromCtor: true);
-        }
 
         #region Editor Callbacks for NativeInputRuntime
 
@@ -72,56 +69,33 @@ namespace UnityEngine.InputSystem.Editor
 
         #endif
 
-        internal static bool IsCodeReloadDisabledForPlayMode()
-        {
-            if (!EditorSettings.enterPlayModeOptionsEnabled || (EditorSettings.enterPlayModeOptions & EnterPlayModeOptions.DisableDomainReload) == 0)
-                return false;
-            return true;
-        }
-
         /// <summary>
-        /// Called from InputSystem.GlobalInitialize via the s_EditorGlobalInitializeCallback.
-        /// Handles the dual-call initialization pattern for code reload disabled mode.
+        /// Initializes the Input System in the Editor, and restores the state saved before a code reload.
         /// </summary>
-        private static void OnGlobalInitialize(bool calledFromCtor)
-        {
-            // When code reloads are enabled, initialization is handled by [InitializeOnLoad]
-            // via the static constructor. When DRs are disabled, the static ctor doesn't re-fire
-            // on play mode entry, so we need RuntimeInitialize (calledFromCtor=false) to handle it.
-            // The static ctor always fires on actual code reload regardless.
-            if (calledFromCtor || IsCodeReloadDisabledForPlayMode())
-            {
-                InitializeInEditor(calledFromCtor);
-            }
-        }
-
-        internal static void InitializeInEditor(bool calledFromCtor, IInputRuntime runtime = null)
+        /// <remarks>
+        /// Runs each time code is loaded: when the Editor starts, and after every code reload (including the one
+        /// that enters Play mode when code reload is enabled). Entering Play mode, with or without a code reload,
+        /// also runs <see cref="ResetStaticsForPlayMode"/> and <see cref="PrepareForPlayMode"/>.
+        /// </remarks>
+        internal static void InitializeInEditor(IInputRuntime runtime = null)
         {
             k_InputInitializeInEditorMarker.Begin();
 
-            bool globalReset = calledFromCtor || !IsCodeReloadDisabledForPlayMode();
-
             // We must initialize a new InputManager object first thing since other parts
             // of the init flow depend on it.
-            if (globalReset)
-            {
-                if (InputSystem.s_Manager != null)
-                    InputSystem.s_Manager.Dispose();
+            // Settings object should get set by an actual InputSettings asset.
+            InputSystem.s_Manager = InputManager.CreateAndInitialize(runtime ?? NativeInputRuntime.instance, null);
+            EditorApplication.projectChanged -= OnEditorProjectChanged;
+            EditorApplication.projectChanged += OnEditorProjectChanged;
 
-                // Settings object should get set by an actual InputSettings asset.
-                InputSystem.s_Manager = InputManager.CreateAndInitialize(runtime ?? NativeInputRuntime.instance, null);
-                EditorApplication.projectChanged -= OnEditorProjectChanged;
-                EditorApplication.projectChanged += OnEditorProjectChanged;
+            InputSystem.s_Manager.runtime.onProjectChange = InputSystem.OnProjectChange;
 
-                InputSystem.s_Manager.runtime.onProjectChange = InputSystem.OnProjectChange;
+            InputEditorUserSettings.s_Settings = new InputEditorUserSettings.SerializedState();
+            InputSystem.onSettingsChange += OnSettingsChanged;
 
-                InputEditorUserSettings.s_Settings = new InputEditorUserSettings.SerializedState();
-                InputSystem.onSettingsChange += OnSettingsChanged;
-
-                #if !UNITY_DISABLE_DEFAULT_INPUT_PLUGIN_INITIALIZATION
-                InputSystem.PerformDefaultPluginInitialization();
-                #endif
-            }
+            #if !UNITY_DISABLE_DEFAULT_INPUT_PLUGIN_INITIALIZATION
+            InputSystem.PerformDefaultPluginInitialization();
+            #endif
 
             var existingStateManagers = Resources.FindObjectsOfTypeAll<InputSystemStateManager>();
 
@@ -132,7 +106,7 @@ namespace UnityEngine.InputSystem.Editor
             // devices (and other state) are preserved across the upgrade instead of being lost - native
             // only re-reports devices once per editor process, so there is no in-process recovery
             // otherwise. See ISX-2569.
-            if (globalReset && (existingStateManagers == null || existingStateManagers.Length == 0))
+            if (existingStateManagers == null || existingStateManagers.Length == 0)
             {
                 var legacyObjects = Resources.FindObjectsOfTypeAll<InputSystemObject>();
                 if (legacyObjects != null && legacyObjects.Length > 0)
@@ -156,34 +130,31 @@ namespace UnityEngine.InputSystem.Editor
 
             if (existingStateManagers != null && existingStateManagers.Length > 0)
             {
-                if (globalReset)
-                {
-                    ////FIXME: does not preserve action map state
+                ////FIXME: does not preserve action map state
 
-                    // If we're coming back out of a code reload. We're restoring part of the
-                    // InputManager state here but we're still waiting from layout registrations
-                    // that happen during domain initialization.
+                // If we're coming back out of a code reload. We're restoring part of the
+                // InputManager state here but we're still waiting from layout registrations
+                // that happen during domain initialization.
 
-                    s_DomainStateManager = existingStateManagers[0];
-                    InputSystem.s_Manager.RestoreStateWithoutDevices(s_DomainStateManager.systemState.managerState);
-                    InputDebuggerWindow.ReviveAfterCodeReload();
+                s_DomainStateManager = existingStateManagers[0];
+                InputSystem.s_Manager.RestoreStateWithoutDevices(s_DomainStateManager.systemState.managerState);
+                InputDebuggerWindow.ReviveAfterCodeReload();
 
-                    // Restore remoting state.
-                    InputSystem.remoteConnection = s_DomainStateManager.systemState.remoteConnection;
-                    InputSystem.SetUpRemoting();
-                    InputSystem.s_Remote.RestoreState(s_DomainStateManager.systemState.remotingState, InputSystem.s_Manager);
+                // Restore remoting state.
+                InputSystem.remoteConnection = s_DomainStateManager.systemState.remoteConnection;
+                InputSystem.SetUpRemoting();
+                InputSystem.s_Remote.RestoreState(s_DomainStateManager.systemState.remotingState, InputSystem.s_Manager);
 
-                    // Get s_Manager to restore devices on first input update. By that time we
-                    // should have all (possibly updated) layout information in place.
-                    InputSystem.s_Manager.m_SavedDeviceStates = s_DomainStateManager.systemState.managerState.devices;
-                    InputSystem.s_Manager.m_SavedAvailableDevices = s_DomainStateManager.systemState.managerState.availableDevices;
+                // Get s_Manager to restore devices on first input update. By that time we
+                // should have all (possibly updated) layout information in place.
+                InputSystem.s_Manager.m_SavedDeviceStates = s_DomainStateManager.systemState.managerState.devices;
+                InputSystem.s_Manager.m_SavedAvailableDevices = s_DomainStateManager.systemState.managerState.availableDevices;
 
-                    // Restore editor settings.
-                    InputEditorUserSettings.s_Settings = s_DomainStateManager.systemState.userSettings;
+                // Restore editor settings.
+                InputEditorUserSettings.s_Settings = s_DomainStateManager.systemState.userSettings;
 
-                    // Get rid of saved state.
-                    s_DomainStateManager.systemState = new InputSystemState();
-                }
+                // Get rid of saved state.
+                s_DomainStateManager.systemState = new InputSystemState();
             }
             else
             {
@@ -219,11 +190,12 @@ namespace UnityEngine.InputSystem.Editor
             // it as a dependency.
             EditorApplication.delayCall += ShowRestartWarning;
 
+            // EnableActions checks s_ShouldEnableActions, so it must be set first or actions get enabled in Edit mode.
+            InitializeEditorHooks();
+
             InputSystem.RunInitialUpdate();
 
             InputSystem.EnableActions();
-
-            InitializeEditorHooks();
 
             k_InputInitializeInEditorMarker.End();
         }
@@ -245,8 +217,6 @@ namespace UnityEngine.InputSystem.Editor
         {
             InputSystem.s_ShouldEnableActions = ShouldEnableActions;
             InputSystem.s_OnProjectChangeCallback = OnProjectChange;
-            InputSystem.s_IsCodeReloadDisabled = IsCodeReloadDisabledForPlayMode;
-            InputSystem.s_EditorGlobalInitializeCallback = OnGlobalInitialize;
             InputSystem.s_HasNativeObjectCallback = HasNativeObject;
 
             InputSystem.s_Manager.m_AddDevicesNotSupportedByProject = () => InputEditorUserSettings.addDevicesNotSupportedByProject;
@@ -430,6 +400,52 @@ namespace UnityEngine.InputSystem.Editor
             s_DomainStateManager?.SaveState();
         }
 
+        /// <summary>
+        /// Saves the Input System state for a code reload, then frees the native state buffers and removes the callbacks
+        /// from the runtime before the code that owns them is unloaded.
+        /// </summary>
+        /// <remarks>
+        /// The <see cref="InputManager"/> isn't disposed: that would destroy temporary settings that the saved state
+        /// still references, and notify devices as removed. Serializing the saved state drops the buffer pointers.
+        /// </remarks>
+        internal static void DeinitializeInEditor()
+        {
+            SaveStateForCodeReload();
+            InputSystem.s_Manager.m_StateBuffers.FreeAll();
+            InputSystem.s_Manager.UninstallGlobals();
+            InputSystem.s_Manager = null;
+        }
+
+        /// <summary>
+        /// Resets the static state that a Play session must not inherit from Edit mode or from the previous session.
+        /// </summary>
+        /// <remarks>
+        /// Called on every entry into Play mode, before scene objects run <c>Awake</c>. With code reload enabled the
+        /// state is already fresh, so the reset is redundant but harmless.
+        /// </remarks>
+        internal static void ResetStaticsForPlayMode()
+        {
+            EnhancedTouch.Touch.InitializeGlobalTouchState();
+            #if UNITY_INPUT_SYSTEM_ENABLE_UI || PACKAGE_DOCS_GENERATION
+            UnityEngine.InputSystem.UI.InputSystemUIInputModule.ResetDefaultActions();
+            #endif
+            InputUser.InitializeGlobalUserState();
+            PlayerInput.InitializeGlobalPlayerState();
+        }
+
+        /// <summary>
+        /// Enables project-wide actions for Play mode and makes devices available to <c>Awake</c> and <c>Start</c>.
+        /// </summary>
+        /// <remarks>
+        /// Called on every entry into Play mode, before scene objects run <c>Awake</c> and <c>Start</c>, whether or
+        /// not entering Play mode reloaded code.
+        /// </remarks>
+        internal static void PrepareForPlayMode()
+        {
+            InputSystem.RunInitialUpdate();
+            InputSystem.EnableActions();
+        }
+
         private static void OnEditorProjectChanged()
         {
             if (InputRuntime.s_Instance is NativeInputRuntime nativeRuntime)
@@ -543,11 +559,15 @@ namespace UnityEngine.InputSystem.Editor
         {
             InputSystem.s_Manager.TestHook_RemoveDevicesForSimulatedCodeReload();
 
-            SaveStateForCodeReload();
+            DeinitializeInEditor();
+
+            // A real reload serializes the saved state, which drops the pointers to the buffers that were just freed.
+            if (s_DomainStateManager != null)
+                s_DomainStateManager.systemState.managerState.buffers = default;
+
             s_DomainStateManager = null;
-            InputSystem.s_Manager = null;
             InputSystem.s_PluginsInitialized = false;
-            InitializeInEditor(calledFromCtor: true, runtime);
+            InitializeInEditor(runtime);
         }
 
 

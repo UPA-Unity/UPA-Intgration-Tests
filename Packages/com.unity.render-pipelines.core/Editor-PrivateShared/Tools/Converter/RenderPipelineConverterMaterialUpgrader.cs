@@ -103,11 +103,11 @@ namespace UnityEditor.Rendering.Converter
             }
 
             var materialsGroupByShader = MaterialFinder.GroupAllMaterialsInProject();
-            using (UnityEngine.Pool.HashSetPool<string>.Get(out var destinationShaders))
+            using (UnityEngine.Pool.HashSetPool<string>.Get(out var sourceShaders))
             {
                 foreach (var upgrader in m_UpgradersCache)
                 {
-                    destinationShaders.Add(upgrader.NewShaderPath);
+                    sourceShaders.Add(upgrader.OldShaderPath);
                 }
 
                 assets.Clear();
@@ -116,7 +116,7 @@ namespace UnityEditor.Rendering.Converter
 
                 foreach (var kvp in materialsGroupByShader)
                 {
-                    if (destinationShaders.Contains(kvp.Key))
+                    if (!sourceShaders.Contains(kvp.Key))
                         continue;
 
                     var shaderPath = kvp.Key;

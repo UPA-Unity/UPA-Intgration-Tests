@@ -1,0 +1,19 @@
+#include "GGXIblSampleData.hlsl"
+
+#pragma kernel ComputeGgxIblSampleData
+
+RWTexture2D<float4> outputResult;
+
+[numthreads(8, UNITY_SPECCUBE_LOD_STEPS, 1)]
+void ComputeGgxIblSampleData(uint3 groupThreadId : SV_GroupThreadID)
+{
+    uint numSamplesPerThread = (kMaxIblSampleCount + 7) / 8;
+    uint mipLevel = groupThreadId.y + 1;
+
+    for (uint s = 0; s < numSamplesPerThread; s++)
+    {
+        uint sampleIndex = groupThreadId.x * numSamplesPerThread + s;
+        if (sampleIndex < kMaxIblSampleCount)
+            outputResult[uint2(sampleIndex, mipLevel - 1)] = ComputeGgxIblSample(sampleIndex, mipLevel);
+    }
+}

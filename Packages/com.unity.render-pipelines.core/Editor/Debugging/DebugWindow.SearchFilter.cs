@@ -44,12 +44,19 @@ namespace UnityEditor.Rendering
                     m_PanelHeaderTextElements.Add(headerLabel);
             }
 
+            var widgetElements = new Dictionary<DebugUI.Widget, VisualElement>();
+            m_RightPaneElement.Query<VisualElement>().ForEach(element =>
+            {
+                if (element.userData is DebugUI.Widget widget)
+                    widgetElements[widget] = element;
+            });
+
             DebugManager.instance.ForEachWidget(widget =>
             {
-                if (widget.m_VisualElement == null)
+                if (!widgetElements.TryGetValue(widget, out var widgetElement))
                     return;
 
-                List<TextElement> textElements = widget.m_VisualElement.Query()
+                List<TextElement> textElements = widgetElement.Query()
                         .Descendents<TextElement>(classname: "debug-window-search-filter-target")
                         .ToList();
 

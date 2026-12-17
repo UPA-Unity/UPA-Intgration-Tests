@@ -690,10 +690,10 @@ namespace UnityEditor.Rendering.Universal
 #endif
             EditorGUI.EndDisabledGroup();
 
-            disableGroup |= serialized.additionalLightsPerObjectLimitProp.hasMultipleDifferentValues
-                || serialized.additionalLightsRenderingModeProp.hasMultipleDifferentValues
-                || serialized.additionalLightsPerObjectLimitProp.intValue == 0
-                || serialized.additionalLightsRenderingModeProp.intValue != (int)LightRenderingMode.PerPixel;
+            disableGroup |= !AdditionalLightShadowsApplyToAllTargets(
+                serialized.additionalLightsRenderingModeProp,
+                serialized.additionalLightsPerObjectLimitProp,
+                serialized.serializedObject.targetObjects);
             EditorGUI.BeginDisabledGroup(disableGroup);
             EditorGUILayout.PropertyField(serialized.additionalLightShadowsSupportedProp, Styles.supportsAdditionalShadowsText);
             EditorGUI.EndDisabledGroup();
@@ -900,8 +900,11 @@ namespace UnityEditor.Rendering.Universal
 
             if (isHighQuality)
             {
+                EditorGUILayout.LabelField(Styles.shadowsPCSS);
+                EditorGUI.indentLevel++;
                 EditorGUILayout.PropertyField(serialized.mainLightShadowsPCSSProp, Styles.mainLightShadowsPCSS);
                 EditorGUILayout.PropertyField(serialized.additionalLightShadowsPCSSProp, Styles.additionalLightShadowsPCSS);
+                EditorGUI.indentLevel--;
             }
 
             bool enabledInAsset = serialized.mainLightShadowsPCSSProp.boolValue || serialized.additionalLightShadowsPCSSProp.boolValue;
@@ -1188,6 +1191,43 @@ namespace UnityEditor.Rendering.Universal
                         && (urd.renderingMode == RenderingMode.Deferred || urd.renderingMode == RenderingMode.DeferredPlus))
                         return true;
                 }
+            }
+            return false;
+        }
+
+        internal static bool AdditionalLightShadowsApplyToAllTargets(
+            SerializedProperty modeProp,
+            SerializedProperty limitProp,
+            UnityEngine.Object[] targets)
+        {
+            if (modeProp.hasMultipleDifferentValues)
+                return false;
+
+            var mode = (LightRenderingMode)modeProp.intValue;
+            bool hasPerObjectLights = !limitProp.hasMultipleDifferentValues && limitProp.intValue > 0;
+            foreach (var target in targets)
+            {
+                if (target is not UniversalRenderPipelineAsset asset
+                    || !AdditionalLightShadowsApply(mode, hasPerObjectLights, asset.rendererDataList))
+                    return false;
+            }
+            return true;
+        }
+
+        internal static bool AdditionalLightShadowsApply(
+            LightRenderingMode additionalLightsMode,
+            bool hasPerObjectLights,
+            ReadOnlySpan<ScriptableRendererData> rendererDataList)
+        {
+            if (hasPerObjectLights && UniversalRenderPipeline.ShadesAdditionalLightsPerPixel(additionalLightsMode, null))
+                return true;
+
+            // The cluster light loop ignores the per-object limit.
+            foreach (var rendererData in rendererDataList)
+            {
+                if (rendererData is UniversalRendererData urd && urd.usesClusterLightLoop
+                    && UniversalRenderPipeline.ShadesAdditionalLightsPerPixel(additionalLightsMode, urd.renderingMode))
+                    return true;
             }
             return false;
         }

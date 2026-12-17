@@ -323,9 +323,10 @@ namespace UnityEditor.TestTools.TestRunner
             //Check if Lz4 is supported for the current buildtargetgroup and enable it if need be
             if (PostprocessBuildPlayer.SupportsLz4Compression(buildTargetGroup, m_TargetPlatform))
             {
-                if (EditorUserBuildSettings.GetCompressionType(buildTargetGroup) == Compression.Lz4)
+                var compression = BuildProfileModuleUtil.GetCompressionType(m_TargetPlatform, buildOptions.subtarget);
+                if (compression == Compression.Lz4)
                     buildOptions.options |= BuildOptions.CompressWithLz4;
-                else if (EditorUserBuildSettings.GetCompressionType(buildTargetGroup) == Compression.Lz4HC)
+                else if (compression == Compression.Lz4HC)
                     buildOptions.options |= BuildOptions.CompressWithLz4HC;
             }
 

@@ -23,6 +23,7 @@ namespace UnityEditor.Rendering.Universal
             public static readonly GUIContent densityTextureScrollSpeed = EditorGUIUtility.TrTextContent("Scroll Speed", "How fast the density texture moves through the fog volume along each axis, in texture repeats per second.");
             public static readonly GUIContent blendMode = EditorGUIUtility.TrTextContent("Blend Mode", "How this fog volume combines with the global fog and overlapping fog volumes.");
             public static readonly GUIContent blendPriority = EditorGUIUtility.TrTextContent("Blend Priority", "Overlapping fog volumes blend in order, lowest to highest.");
+            public static readonly string densityHasNoEffect = L10n.Tr("Density is 0, so with the Add or Max blend mode this Fog Volume has no effect.", null);
             public static readonly GUIContent ambientMultiplier = L10n.TextContent("Ambient Multiplier", "When enabled, scales the ambient light that all fog inside the fog volume scatters, replacing the global fog's multiplier. 0 removes ambient light from the fog.", null, null);
         }
 
@@ -55,6 +56,8 @@ namespace UnityEditor.Rendering.Universal
         {
             serializedObject.Update();
 
+            VolumetricFogSetupGuide.DrawNextStep(VolumetricFogSetupGuide.Inspector.FogVolume, ((FogVolume)target).gameObject.scene);
+
             EditorGUILayout.PropertyField(m_DensityMode, Styles.densityMode);
             using (new EditorGUI.IndentLevelScope())
             {
@@ -77,6 +80,11 @@ namespace UnityEditor.Rendering.Universal
                 {
                     EditorGUILayout.PropertyField(m_BlendPriority, Styles.blendPriority);
                 }
+
+                if (!m_Density.hasMultipleDifferentValues && m_Density.floatValue == 0.0f &&
+                    !m_BlendMode.hasMultipleDifferentValues &&
+                    (m_BlendMode.intValue == (int)FogVolumeBlendMode.Add || m_BlendMode.intValue == (int)FogVolumeBlendMode.Max))
+                    EditorGUILayout.HelpBox(Styles.densityHasNoEffect, MessageType.Warning);
             }
 
             {

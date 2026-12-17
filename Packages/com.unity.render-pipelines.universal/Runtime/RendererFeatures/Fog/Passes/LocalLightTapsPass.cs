@@ -182,7 +182,7 @@ namespace UnityEngine.Rendering.Universal
                 {
                     var cookieAtlas = cookieManager?.AdditionalLightsCookieAtlasTexture;
                     passData.additionalCookieAtlas = cookieAtlas != null ? renderGraph.ImportTexture(cookieAtlas) : renderGraph.defaultResources.whiteTexture;
-                    passData.additionalCookieFormat = cookieManager?.additionalLightsCookieAtlasFormat ?? k_LightCookieFormatNone;
+                    passData.additionalCookieFormat = cookieAtlas != null ? cookieManager.additionalLightsCookieAtlasFormat : k_LightCookieFormatNone;
                     builder.UseTexture(passData.additionalCookieAtlas, AccessFlags.Read);
                 }
                 passData.zeroLightCookiesCB = m_ZeroLightCookiesCB;
@@ -244,7 +244,7 @@ namespace UnityEngine.Rendering.Universal
                     }
 
                     var cookieManager = data.cookieManager;
-                    bool sampleCookies = data.localCookieTapStride > 0 && cookieManager != null && cookieManager.IsKeywordLightCookieEnabled;
+                    bool sampleCookies = data.localCookieTapStride > 0 && data.additionalCookieFormat != k_LightCookieFormatNone && cookieManager.IsKeywordLightCookieEnabled;
                     cmd.SetComputeTextureParam(cs, kernel, ShaderIDs._AdditionalLightsCookieAtlasTexture, data.additionalCookieAtlas);
                     cmd.SetComputeFloatParam(cs, ShaderIDs._AdditionalLightsCookieAtlasTextureFormat, sampleCookies ? data.additionalCookieFormat : k_LightCookieFormatNone);
                     if (sampleCookies && cookieManager.AdditionalLightsCookieConstantBuffer != null)

@@ -500,10 +500,10 @@ namespace UnityEngine.InputSystem
         ///   If no device of that type is left, <c>.current</c> is <c>null</c>. If you remove a sensor that isn't
         ///   current, <c>.current</c> stays the same.
         ///
-        /// A device with noisy controls (<see cref="InputControl.noisy"/>) can receive events that carry no user
-        /// interaction. For example, the PlayStation®4 (PS4) gamepad has a gyro and keeps sending events when nobody
-        /// uses it. Without the rule for noisy controls, the PS4 gamepad would make itself
-        /// <see cref="Gamepad.current"/> while the user plays with another gamepad.
+        /// A noisy control (<see cref="InputControl.noisy"/>) changes value without user interaction. For example,
+        /// a gyroscope keeps reporting readings when nobody touches the device. Because input on noisy controls
+        /// doesn't make a device current, a second gyroscope doesn't take <see cref="Gyroscope.current"/> from the
+        /// first one.
         ///
         /// When you call this method yourself, the device becomes current even if its controls are noisy.
         ///

@@ -20,10 +20,13 @@
 
 float LoadContactShadowsDepth(Texture2D<float> depthTexture, bool xMajor, int majorPixel, int minorPixel, int majorSize, int minorSize)
 {
-    if (majorPixel < 0 || majorPixel >= majorSize || minorPixel < 0 || minorPixel >= minorSize)
-        return UNITY_RAW_FAR_CLIP_VALUE;
-    int2 pixel = xMajor ? int2(majorPixel, minorPixel) : int2(minorPixel, majorPixel);
-    return depthTexture[pixel];
+    float depth = UNITY_RAW_FAR_CLIP_VALUE;
+    if (majorPixel >= 0 && majorPixel < majorSize && minorPixel >= 0 && minorPixel < minorSize)
+    {
+        int2 pixel = xMajor ? int2(majorPixel, minorPixel) : int2(minorPixel, majorPixel);
+        depth = depthTexture[pixel];
+    }
+    return depth;
 }
 
 // The ray's position at a distance, relative to the lower edge of the ray's pixel at the segment end. Measured from the segment end, so

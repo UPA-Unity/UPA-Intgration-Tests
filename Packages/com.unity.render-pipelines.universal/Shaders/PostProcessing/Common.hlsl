@@ -88,13 +88,24 @@ real4 GetLinearToSRGB(real4 c)
 // Shared functions for uber & fast path (on-tile)
 // These should only process an input color, don't sample in neighbor pixels!
 
-half3 ApplyVignette(half3 input, float2 uv, float2 center, float intensity, float roundness, float smoothness, half3 color)
+float ComputeVignetteFactor(float2 uv, float2 center, float intensity, float roundness, float smoothness)
 {
     center = UnityStereoTransformScreenSpaceTex(center);
     float2 dist = abs(uv - center) * intensity;
 
     dist.x *= roundness;
-    float vfactor = pow(saturate(1.0 - dot(dist, dist)), smoothness);
+    return pow(saturate(1.0 - dot(dist, dist)), smoothness);
+}
+
+// UV semi-axes of the ellipse outside which ComputeVignetteFactor returns 0. Must change together with ComputeVignetteFactor.
+float2 ComputeVignetteEllipse(float intensity, float roundness)
+{
+    return rcp(intensity * float2(roundness, 1.0));
+}
+
+half3 ApplyVignette(half3 input, float2 uv, float2 center, float intensity, float roundness, float smoothness, half3 color)
+{
+    float vfactor = ComputeVignetteFactor(uv, center, intensity, roundness, smoothness);
     return input * lerp(color, (1.0).xxx, vfactor);
 }
 

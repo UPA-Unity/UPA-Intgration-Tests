@@ -130,5 +130,37 @@ namespace UnityEditor.Rendering.Universal.Tests
                 Object.DestroyImmediate(shadowCompareRT);
             }
         }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BackbufferInfo_FromMSAATargetTexture_MatchesTargetTextureBindMS(bool bindTextureMS)
+        {
+            var rtDesc = new RenderTextureDescriptor(256, 256, RenderTextureFormat.ARGB32, 24)
+            {
+                msaaSamples = 4,
+                bindMS = bindTextureMS
+            };
+            if (SystemInfo.GetRenderTextureSupportedMSAASampleCount(rtDesc) <= 1)
+                Assert.Ignore("MSAA render textures are not supported on this device.");
+
+            var msaaRT = new RenderTexture(rtDesc);
+            msaaRT.Create();
+
+            try
+            {
+                m_Camera.targetTexture = msaaRT;
+
+                UniversalRenderPipeline.CreateBackbufferInfo(m_Camera, m_CameraData, false);
+
+                Assert.AreEqual(bindTextureMS, m_CameraData.backbufferColor.bindMS);
+                Assert.AreEqual(bindTextureMS, m_CameraData.backbufferDepth.bindMS);
+            }
+            finally
+            {
+                m_Camera.targetTexture = null;
+                msaaRT.Release();
+                Object.DestroyImmediate(msaaRT);
+            }
+        }
     }
 }
